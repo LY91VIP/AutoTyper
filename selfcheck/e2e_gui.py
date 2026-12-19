@@ -206,6 +206,61 @@ def main() -> int:
     window.collect()
     check("楼层：保存后配置一致", len(cfg.steps()) == 3, str(len(cfg.steps())))
 
+    # ---- 楼层：自动保存不能重载编辑器（光标/撤销保留）----
+    saved_steps_before_editor_checks = [dict(item) for item in window.steps]
+    window._selected_index = 0
+    window._load_step_editor(0, select=True)
+    window.root.update()
+    base_editor_text = window.step_text.get("1.0", "end-1c")
+    window.step_text.mark_set("insert", "1.0")
+    window.step_text.insert("insert", "XY")
+    window.root.update()
+    caret_before_save = window.step_text.index("insert")
+    window._step_autosave_now()
+    window.root.update()
+    check("楼层：自动保存后光标不跳（不重载编辑器）",
+          window.step_text.index("insert") == caret_before_save,
+          "%s -> %s" % (caret_before_save, window.step_text.index("insert")))
+    check("楼层：自动保存后编辑器内容仍在",
+          window.step_text.get("1.0", "end-1c").startswith("XY"))
+    try:
+        window.step_text.edit_undo()
+        undo_text = window.step_text.get("1.0", "end-1c")
+    except Exception as exc:
+        undo_text = "undo-error:%s" % exc
+    window.root.update()
+    check("楼层：自动保存不破坏撤销（一次撤销只撤掉刚输入的）",
+          undo_text == base_editor_text, "%r" % undo_text[:40])
+    window.save_current_step()
+    window.root.update()
+
+    # ---- 楼层：改完立刻点另一层，改动不能丢 ----
+    window.steps[0] = {"name": "A", "text": "aaa"}
+    window.steps[1] = {"name": "B", "text": "bbb"}
+    window._selected_index = 0
+    window.refresh_steps_view(preferred=0)
+    window.root.update()
+    window.step_text.delete("1.0", "end")
+    window.step_text.insert("1.0", "aaa")
+    window.step_text.insert("end", "EDIT")
+    window._schedule_step_autosave()
+    window.step_tree.selection_set("1")
+    window.root.update()
+    window._step_autosave_now()
+    window.root.update()
+    check("楼层：改完立刻切到另一层，改动不丢",
+          window.steps[0]["text"] == "aaaEDIT" and cfg.steps()[0]["text"] == "aaaEDIT",
+          "steps=%r cfg=%r" % (window.steps[0]["text"], cfg.steps()[0]["text"]))
+    check("楼层：切换后选中的是新层且内容正确",
+          window._selected_index == 1 and window.steps[1]["text"] == "bbb",
+          "%s / %r" % (window._selected_index, window.steps[1]["text"]))
+    # 还原测试前的楼层内容，避免影响后面的用例
+    window.steps = [dict(item) for item in saved_steps_before_editor_checks]
+    window._selected_index = 0
+    window.refresh_steps_view(preferred=0)
+    window.apply_steps_now(announce=False)
+    window.root.update()
+
     # ---- 百分比 ----
     typo_var = window._vars[("human.typo_rate", "float")]
     check("界面：错字率按百分比显示", abs(float(typo_var.get()) - 2.5) < 0.001, typo_var.get())
@@ -310,6 +365,52 @@ def main() -> int:
           window._binding_vars["reset"].get())
     check("重置键：捕获后立刻写回配置", str(cfg.get("hotkeys.reset_key")) == "f9",
           str(cfg.get("hotkeys.reset_key")))
+    window.reset_keys()
+
+    # ---- 改键：输入法字符不能变成非法键名（VK_0xXXXX）----
+    from autotyper.win32_input import is_valid_binding_name, name_to_vk
+    check("改键：键名输入框是只读的（不能手输乱码）",
+          all(str(entry.cget("state")) == "readonly" for entry in window._key_entries.values()),
+          str([str(entry.cget("state")) for entry in window._key_entries.values()]))
+    check("改键：中文/全角字符不会被当成键名",
+          SettingsWindow._keysym_to_name("中") == ""
+          and SettingsWindow._keysym_to_name("，") == ""
+          and SettingsWindow._keysym_to_name("【") == "")
+    check("改键：非法键名映射为 0，合法键名正常",
+          name_to_vk("中") == 0 and name_to_vk("·") == 0
+          and not is_valid_binding_name("中")
+          and is_valid_binding_name("f9") and name_to_vk("f9") == 0x78
+          and is_valid_binding_name(",") and is_valid_binding_name(""))
+    window._begin_capture("start")
+    window._on_capture_key(type("ImeEvent", (), {"keysym": "中", "char": "中"})())
+    check("改键：输入法按键不结束捕获、不改键并给出提示",
+          window._capture_action == "start"
+          and window._binding_vars["start"].get() == "down"
+          and "输入法" in window.hint_var.get(),
+          "%s / %s / %s" % (window._capture_action, window._binding_vars["start"].get(),
+                            window.hint_var.get()))
+    window.root.event_generate("<KeyPress>", keysym="F8")
+    window.root.update()
+    check("改键：切回英文输入法后仍可正常捕获",
+          window._binding_vars["start"].get() == "f8" and window._capture_action is None,
+          "%s / %s" % (window._binding_vars["start"].get(), window._capture_action))
+    window._set_binding("start", "中")
+    check("改键：非法键名设置被拒绝", window._binding_vars["start"].get() == "f8",
+          window._binding_vars["start"].get())
+    window.reset_keys()
+    window._clear_binding("panic")
+    check("改键：「清除」按钮能解绑按键（只读输入框也能取消绑定）",
+          window._binding_vars["panic"].get() == ""
+          and str(cfg.get("hotkeys.panic_key")) == ""
+          and app.hotkeys.table.get("panic") == ""
+          and window._binding_vars["start"].get() == "down",
+          "%r / %r / %r" % (window._binding_vars["panic"].get(),
+                            cfg.get("hotkeys.panic_key"), app.hotkeys.table.get("panic")))
+    window._binding_vars["reset"].set("·")
+    window.collect_hotkeys()
+    check("改键：旧配置遗留的非法键名会被清掉",
+          window._binding_vars["reset"].get() == "" and str(cfg.get("hotkeys.reset_key")) == "",
+          "%r / %r" % (window._binding_vars["reset"].get(), cfg.get("hotkeys.reset_key")))
     window.reset_keys()
     try:
         window.root.withdraw()

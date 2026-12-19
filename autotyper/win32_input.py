@@ -11,6 +11,7 @@ from __future__ import annotations
 import ctypes
 import os
 import sys
+import time
 from ctypes import wintypes
 from typing import Optional, Tuple
 
@@ -237,14 +238,21 @@ _VK_TO_LABEL.update({0xBC: ",", 0xBE: ".", 0xBF: "/", 0xBA: ";", 0xDE: "'",
                      0xDB: "[", 0xDD: "]", 0xDC: "\\", 0xBD: "-", 0xBB: "="})
 
 
+def is_valid_binding_name(name: str) -> bool:
+    """键名是否可用（空字符串表示解绑，也算合法）。"""
+    key = str(name or "").strip().lower()
+    return (not key) or (key in _NAME_TO_VK)
+
+
 def name_to_vk(name: str) -> int:
     if not name:
         return 0
     key = str(name).strip().lower()
     if key in _NAME_TO_VK:
         return _NAME_TO_VK[key]
-    if len(key) == 1:
-        return ord(key.upper()) if key.isalpha() else ord(key)
+    # 只接受 ASCII 字母/数字；中文输入法组合出的“字符”绝不能当键名（会把 VK 写成乱码）
+    if len(key) == 1 and key.isascii() and key.isalnum():
+        return ord(key.upper())
     return 0
 
 
@@ -493,9 +501,24 @@ def try_take_foreground(hwnd: int) -> bool:
         return False
 
 
+_PROCESS_NAME_CACHE: dict = {}
+_PROCESS_NAME_CACHE_TTL = 10.0   # 秒；避免 PID 被系统复用后一直用旧名字
+
+
 def _process_name(pid: int) -> str:
+    """进程名查询：同一个 pid 短时间只查一次（热键回调/状态刷新里频繁调用）。
+
+    缓存带 TTL：没有 TTL 的话，进程退出后 PID 被系统复用，会一直误用旧进程名
+    （影响 only_when_target 门控和自动缩进判定）。
+    """
     if not pid:
         return ""
+    cached = _PROCESS_NAME_CACHE.get(pid)
+    if cached is not None:
+        name, stamp = cached
+        if time.monotonic() - stamp < _PROCESS_NAME_CACHE_TTL:
+            return name
+        _PROCESS_NAME_CACHE.pop(pid, None)
     handle = kernel32.OpenProcess(0x1000, False, pid)
     if not handle:
         return ""
@@ -503,7 +526,12 @@ def _process_name(pid: int) -> str:
         size = wintypes.DWORD(1024)
         buffer = ctypes.create_unicode_buffer(1024)
         if kernel32.QueryFullProcessImageNameW(handle, 0, buffer, ctypes.byref(size)):
-            return os.path.basename(buffer.value)
+            name = os.path.basename(buffer.value)
+            if name:
+                if len(_PROCESS_NAME_CACHE) >= 128:
+                    _PROCESS_NAME_CACHE.clear()
+                _PROCESS_NAME_CACHE[pid] = (name, time.monotonic())
+            return name
         return ""
     finally:
         kernel32.CloseHandle(handle)
@@ -519,16 +547,33 @@ def _window_title(hwnd: int) -> str:
         return ""
 
 
+def _pid_for_hwnd(hwnd: int) -> int:
+    if not hwnd:
+        return 0
+    try:
+        value = wintypes.DWORD(0)
+        user32.GetWindowThreadProcessId(hwnd, ctypes.byref(value))
+        return int(value.value)
+    except Exception:
+        return 0
+
+
+def foreground_pid() -> int:
+    """只取前台窗口的 pid（不查进程名/标题，用于打字过程中高频检查窗口切换）。"""
+    return _pid_for_hwnd(get_foreground_window())
+
+
+def foreground_process_name() -> str:
+    """只取前台进程名（走 pid→进程名 缓存，供自动缩进判定使用）。"""
+    hwnd = get_foreground_window()
+    if not hwnd:
+        return ""
+    return _process_name(_pid_for_hwnd(hwnd))
+
+
 def foreground_info() -> dict:
     hwnd = get_foreground_window()
-    pid = 0
-    if hwnd:
-        try:
-            value = wintypes.DWORD(0)
-            user32.GetWindowThreadProcessId(hwnd, ctypes.byref(value))
-            pid = int(value.value)
-        except Exception:
-            pid = 0
+    pid = _pid_for_hwnd(hwnd)
     return {"hwnd": hwnd, "pid": pid, "process": _process_name(pid),
             "title": _window_title(hwnd)}
 
@@ -635,4 +680,4 @@ class SendInputSink:
         return foreground_signature()
 
     def process_name(self) -> str:
-        return str(foreground_info().get("process") or "")
+        return foreground_process_name()

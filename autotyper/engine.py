@@ -10,6 +10,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import threading
@@ -19,7 +20,7 @@ from typing import Callable, Dict, List, Optional, Tuple
 from . import paths
 from .config import Config
 from .humanizer import Humanizer
-from .win32_input import SendInputSink, foreground_info
+from .win32_input import SendInputSink, foreground_info, foreground_pid
 
 IDLE = "idle"
 TYPING = "typing"
@@ -181,7 +182,11 @@ class TypingEngine:
         self._segments: List[Tuple[int, int]] = []
         self._names: List[str] = []
         self._typing_started = 0.0
+        self._content_fp = ""
+        self._target_process: Optional[str] = None
         self._refresh_layout()
+        self._content_fp = self._content_fingerprint()
+        self._position_fp = self._layout_hash()
         self.load_state()
 
     # ---------------- 布局缓存 ----------------
@@ -194,23 +199,34 @@ class TypingEngine:
     def _mode(self) -> str:
         return str(self.cfg.get("source.segment_mode", "line") or "line").lower()
 
-    def _indent_mode(self) -> str:
-        process = ""
-        try:
-            process = str(self.sink.process_name() or "")
-        except Exception:
-            process = ""
-        return resolve_indent_mode(str(self.cfg.get("source.indent_mode", "auto")), process)
+    def _indent_mode(self, process: Optional[str] = None) -> str:
+        mode = str(self.cfg.get("source.indent_mode", "auto") or "auto").lower()
+        if mode in ("keep", "strip", "relative"):
+            # 固定模式不需要查前台进程（状态栏每几百毫秒刷新一次都要走这里）
+            return mode
+        # 进程名由调用方给出（例如 trigger 时的目标窗口）；
+        # 没给就沿用上次 trigger 判定的目标程序，再没有才看当前前台，
+        # 这样状态栏/预览不会因为焦点回到设置窗口就换回另一套布局。
+        if process is None:
+            if self._target_process is not None:
+                process = self._target_process
+            else:
+                process = ""
+                try:
+                    process = str(self.sink.process_name() or "")
+                except Exception:
+                    process = ""
+        return resolve_indent_mode(mode, process)
 
-    def _refresh_layout(self) -> None:
+    def _refresh_layout(self, process_name: Optional[str] = None) -> None:
         mode = self._mode()
         auto_enter = bool(self.cfg.get("source.auto_enter", True))
-        key = (mode, auto_enter, self._input_mode())
+        trim = bool(self.cfg.get("source.trim_trailing_whitespace", False))
+        indent_mode = self._indent_mode(process_name)
+        key = (mode, auto_enter, self._input_mode(), indent_mode, trim, self.using_steps())
         if key in self._layout_cache:
             self._text, self._segments, self._names = self._layout_cache[key]
             return
-        indent_mode = self._indent_mode()
-        trim = bool(self.cfg.get("source.trim_trailing_whitespace", False))
         if self.using_steps():
             text, segments, names = build_steps_layout(self.cfg.steps(), indent_mode, trim, auto_enter)
         else:
@@ -223,15 +239,62 @@ class TypingEngine:
         self._text, self._segments, self._names = text, segments, names
         self._layout_cache[key] = (text, segments, names)
 
+    def _content_fingerprint(self) -> str:
+        """内容指纹：与“能不能续打”无关的原始内容 + 分段方式，用来判断进度是否还属于同一份内容。"""
+        if self.using_steps():
+            parts = [str(item.get("text") or "") for item in self.cfg.steps()]
+            payload = "steps\n" + "\n\x00\n".join(parts)
+        else:
+            payload = ("script\n" + str(self.cfg.get("source.script", "") or "")
+                       + "\n" + self.cfg.read_script_text())
+        # 注意：每段字数（chars_per_segment）只影响分段边界，不改整段文本，
+        # 不能算进指纹——否则用户改“每段字数”也会平白清掉进度。
+        layout = "%s|%s|%s|%s" % (
+            self._mode(), bool(self.cfg.get("source.auto_enter", True)),
+            bool(self.cfg.get("source.trim_trailing_whitespace", False)),
+            str(self.cfg.get("source.indent_mode", "auto")))
+        return hashlib.sha1((layout + "\n" + payload).encode("utf-8", "replace")).hexdigest()[:16]
+
+    def _layout_hash(self) -> str:
+        """当前整段文本的指纹：确认 position 是不是同一套缩进布局下的位置。
+
+        indent_mode=auto 时 keep / strip 两套布局的长度和字符位置不同，切换目标程序后
+        同一个 position 会指到错的位置（实测会漏字）。用整段文本的哈希来发现这种切换。
+        """
+        return hashlib.sha1(self._text.encode("utf-8", "replace")).hexdigest()[:16]
+
     def reload_text(self, keep_position: bool = False) -> None:
+        old_fp = getattr(self, "_content_fp", "")
+        next_fp = self._content_fingerprint()
+        will_change = bool(old_fp) and next_fp != old_fp
+        if (not keep_position) or will_change:
+            # 内容要变/要重载：先停掉还在跑的 worker。否则它继续用旧文本打字，最后还会把
+            # 旧 position 配着新 content 指纹写进 state，下次续打就会跳过新内容的这一段。
+            try:
+                if self.status().get("typing"):
+                    self.stop()
+            except Exception:
+                pass
         with self._lock:
             self._layout_cache.clear()
             self._refresh_layout()
-            if not keep_position:
+            self._content_fp = self._content_fingerprint()
+            new_layout = self._layout_hash()
+            # 内容/分段方式变了，旧进度已经没有意义：必须归零，避免从新内容的半截开始打
+            content_changed = bool(old_fp) and self._content_fp != old_fp
+            # 缩进布局变了（notepad keep ↔ PyCharm strip）：position 指的位置已经不是同一个字
+            layout_changed = bool(self.position) and new_layout != getattr(
+                self, "_position_fp", new_layout)
+            reset = (not keep_position) or content_changed or layout_changed
+            if reset:
                 self.position = 0
                 self.state = IDLE
+                self.last_message = ""
             if self.position > len(self._text):
                 self.position = 0
+            self._position_fp = new_layout
+            if reset:
+                self.save_state()
 
     # ---------------- 状态 ----------------
     def total_chars(self) -> int:
@@ -260,12 +323,14 @@ class TypingEngine:
             step_name = ""
             if self.using_steps() and index < len(self._names):
                 step_name = self._names[index]
+            # 直接算百分比，不再经 percent()→total_chars() 多刷一遍布局
+            percent = min(100.0, max(0.0, 100.0 * self.position / total)) if total else 0.0
             return {
                 "typing": bool(self._thread and self._thread.is_alive()),
                 "state": self.state,
                 "position": self.position,
                 "total": total,
-                "percent": self.percent(),
+                "percent": percent,
                 "segment": min(index + 1, max(1, len(segments))),
                 "total_segments": max(1, len(segments)),
                 "step_name": step_name,
@@ -297,7 +362,8 @@ class TypingEngine:
             if index >= len(self._segments):
                 return None
             start, end = self._segments[index]
-            return {"text": self._text[start:end],
+            # 从当前进度开始算“还要打的”，和真正 worker 续打的范围保持一致
+            return {"text": self._text[max(start, self.position):end],
                     "index": index + 1,
                     "total": len(self._segments),
                     "name": self._names[index] if index < len(self._names) else ""}
@@ -336,28 +402,40 @@ class TypingEngine:
     # ---------------- 打字 ----------------
     def trigger(self) -> Tuple[bool, str]:
         with self._lock:
-            self._refresh_layout()
             if self._thread and self._thread.is_alive():
                 return False, "正在打字中，按 ↑ 可以先停下"
+            info = foreground_info()
+            # 缩进方式要按“真正要打进去的程序”判定，不能按设置窗口（本程序）来判定
+            target_process = str(info.get("process") or "")
+            self._target_process = target_process or None
+            self._refresh_layout(process_name=target_process)
+            cur_layout = self._layout_hash()
+            if (self.position > 0 and getattr(self, "_position_fp", "")
+                    and cur_layout != self._position_fp):
+                # 例如 notepad(keep)→PyCharm(strip)：同一个 position 会指向错位的内容，
+                # 宁可从头打，也不能漏字/串行。
+                self.log("目标程序变化导致缩进布局变化，进度从头开始（避免从错位位置续打）")
+                self.position = 0
+                self.state = IDLE
+                self.last_message = ""
+            self._position_fp = cur_layout
+            if self.position > len(self._text):
+                self.position = 0
             if not self._text:
                 return False, "还没有要打的内容：请先在设置里填“楼层”或选择脚本"
             if self.position >= len(self._text):
                 self.state = DONE
                 return False, "已经全部打完了：要重头打请点“重置进度”"
-            info = foreground_info()
             if int(info.get("pid") or 0) == os.getpid():
                 return False, "焦点还在本程序的窗口上：请先点到要打字的程序（例如 PyCharm）再按 ↓"
             stop_event = threading.Event()
             self._stop_event = stop_event
             self.state = TYPING
             self._typing_started = time.time()
-            target_signature = (0, 0)
-            try:
-                target_signature = tuple(self.sink.foreground_signature() or (0, 0))
-            except Exception:
-                target_signature = (0, 0)
-            self._thread = threading.Thread(target=self._worker, args=(stop_event, target_signature),
-                                            name="autotyper-typing", daemon=True)
+            target_signature = (int(info.get("hwnd") or 0), int(info.get("pid") or 0))
+            self._thread = threading.Thread(
+                target=self._worker, args=(stop_event, target_signature, target_process),
+                name="autotyper-typing", daemon=True)
             self._thread.start()
             self.last_message = ""
             return True, "开始打第 %d 段" % (self.current_floor_index() + 1)
@@ -373,22 +451,24 @@ class TypingEngine:
             self.position = 0
             self.state = IDLE
             self.last_message = ""
+            self._position_fp = self._layout_hash()
             self.save_state()
 
-    def _worker(self, stop_event: threading.Event, target_signature) -> None:
+    def _worker(self, stop_event: threading.Event, target_signature,
+                target_process: str = "") -> None:
         try:
             start_delay = float(self.cfg.get("timing.start_delay_ms", 400) or 0) / 1000.0
             if start_delay > 0 and stop_event.wait(start_delay):
                 self._finish(STOPPED)
                 return
             with self._lock:
-                self._refresh_layout()
+                self._refresh_layout(process_name=target_process or None)
                 segments = list(self._segments)
                 total = len(self._text)
                 base = self.position
                 end = segment_end_for(segments, base)
                 text = self._text[base:end]
-                target_pid = int(foreground_info().get("pid") or 0)
+                target_pid = foreground_pid()
             if not text:
                 self._finish(DONE)
                 return
@@ -424,18 +504,48 @@ class TypingEngine:
                     break
                 if limit and typed_in_segment >= limit:
                     break
-                if pause_on_focus and target_pid:
-                    now_pid = int(foreground_info().get("pid") or 0)
-                    if now_pid != target_pid:
-                        self.last_message = "检测到窗口切换，已自动停止（回到目标程序再按 ↓ 继续）"
-                        self.log(self.last_message)
-                        break
+                if pause_on_focus and target_pid and foreground_pid() != target_pid:
+                    self.last_message = "检测到窗口切换，已自动停止（回到目标程序再按 ↓ 继续）"
+                    self.log(self.last_message)
+                    break
+                is_plan = group[0].plan_id is not None
                 group_progress = None
+                aborted = False
                 for action in group:
-                    # 计划组内不用 stop_event.wait：一旦开始一个错字计划，
-                    # 必须整组做完，否则会在屏幕上留下半截错字/多余字符。
+                    if (is_plan and pause_on_focus and target_pid
+                            and foreground_pid() != target_pid):
+                        # 错字计划进行中也不能把字/退格打进刚切过去的窗口
+                        self.last_message = ("检测到窗口切换，已自动停止"
+                                             "（错字修正可能没做完，请检查最后几个字）")
+                        self.log(self.last_message)
+                        aborted = True
+                        break
                     if action.delay_ms:
-                        time.sleep(max(0, int(action.delay_ms)) / 1000.0)
+                        delay = max(0, int(action.delay_ms)) / 1000.0
+                        if is_plan:
+                            # 错字计划一旦开始就必须整组做完，否则屏幕上会留下半截错字；
+                            # 但按停止后不必再等剩余停顿，立刻把收尾（退格改回）做完
+                            if delay > 0 and not stop_event.is_set():
+                                stop_event.wait(delay)
+                            # 等完停顿再查一次：正好在 fix_delay 里切窗，不能再发后面的退格
+                            if (pause_on_focus and target_pid
+                                    and foreground_pid() != target_pid):
+                                self.last_message = ("检测到窗口切换，已自动停止"
+                                                     "（错字修正可能没做完，请检查最后几个字）")
+                                self.log(self.last_message)
+                                aborted = True
+                                break
+                        else:
+                            # 急停/切窗都能在停顿期间立刻打断，不会把这一格打进别的窗口
+                            if delay > 0 and stop_event.wait(delay):
+                                aborted = True
+                                break
+                            if (delay > 0 and pause_on_focus and target_pid
+                                    and foreground_pid() != target_pid):
+                                self.last_message = "检测到窗口切换，已自动停止（回到目标程序再按 ↓ 继续）"
+                                self.log(self.last_message)
+                                aborted = True
+                                break
                     try:
                         if action.kind == "text":
                             self.sink.type_text(action.text)
@@ -445,6 +555,8 @@ class TypingEngine:
                         self.log("按键出错：%s" % exc)
                     if action.progress_index:
                         group_progress = action.progress_index
+                if aborted:
+                    break
                 if group_progress is not None:
                     offset = group_progress
                     typed_in_segment = group_progress
@@ -452,8 +564,6 @@ class TypingEngine:
                         self.position = base + offset
                     if limit and typed_in_segment >= limit:
                         break
-            else:
-                pass
             with self._lock:
                 self.position = min(base + offset, total)
                 finished_segment = self.position >= end or self.position >= total
@@ -486,7 +596,9 @@ class TypingEngine:
         if not bool(self.cfg.get("source.resume_last_position", True)):
             return
         try:
-            payload = {"script": self._text[:200] and str(self.cfg.get("source.script", "")),
+            payload = {"script": str(self.cfg.get("source.script", "")),
+                       "content": getattr(self, "_content_fp", ""),
+                       "layout": getattr(self, "_position_fp", "") or self._layout_hash(),
                        "position": int(self.position),
                        "updated": time.strftime("%Y-%m-%d %H:%M:%S")}
             with open(paths.STATE_PATH, "w", encoding="utf-8", newline="\n") as handle:
@@ -500,9 +612,32 @@ class TypingEngine:
         try:
             with open(paths.STATE_PATH, "r", encoding="utf-8") as handle:
                 payload = json.load(handle)
+            if not isinstance(payload, dict):
+                return
+            content = str(payload.get("content") or "")
+            legacy = not content
+            if content and content != getattr(self, "_content_fp", ""):
+                return
+            if legacy:
+                # v1.1.2 及以前：state 里没有 content 指纹，只有 script 名。
+                # 兼容迁移：script 对得上才认旧进度；认下后立刻按当前指纹重写 state，
+                # 以后换内容照样会被指纹拦住，不会半截续打。
+                old_script = str(payload.get("script") or "").strip()
+                cur_script = str(self.cfg.get("source.script", "") or "").strip()
+                if old_script != cur_script:
+                    if not old_script or not cur_script:
+                        return
+                    if os.path.basename(old_script).lower() != os.path.basename(cur_script).lower():
+                        return
             position = int(payload.get("position") or 0)
             if 0 < position <= len(self._text):
                 self.position = position
                 self.state = DONE if position >= len(self._text) else IDLE
+                # 旧 state 没有 layout 字段（或旧版无指纹）：以当前文本的布局为准，
+                # 真正按下 ↓ 时若目标程序让布局变化，trigger() 会再次校验并归零。
+                self._position_fp = str(payload.get("layout") or "") or self._layout_hash()
+                if legacy:
+                    self.log("已兼容旧版进度（无内容指纹）：%d / %d" % (position, len(self._text)))
+                    self.save_state()
         except Exception:
             pass

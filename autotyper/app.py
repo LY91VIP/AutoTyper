@@ -22,8 +22,8 @@ from .hotkeys import GlobalHotkeys
 from .tray import TrayIcon, MenuItem, WM_SHOW_SETTINGS, WM_QUIT_APP
 from .version import APP_NAME, __version__
 from .win32_input import (SendInputSink, enable_dpi_awareness, foreground_info, get_ex_style,
-                          hide_from_taskbar, integrity_level, show_in_taskbar,
-                          toplevel_hwnd, try_take_foreground, user32)
+                          hide_from_taskbar, integrity_level, is_valid_binding_name,
+                          show_in_taskbar, toplevel_hwnd, try_take_foreground, user32)
 
 MUTEX_NAME = os.environ.get("AUTOTYPER_MUTEX") or r"Local\AutoTyperStandalone_v1_1_0"
 ERROR_ALREADY_EXISTS = 183
@@ -125,9 +125,11 @@ class AutoTyperApp:
             lock_hold_seconds=float(self.cfg.get("lock_keys.hold_unlock_seconds", 2.0)),
             logger=self.log)
         self.settings: SettingsWindow | None = None
+        # 托盘回调来自托盘线程：只往队列里投消息，Tk 窗口操作统一在主线程做
         self.tray = TrayIcon(tooltip=APP_NAME, menu_provider=self._tray_menu,
-                             on_command=self._on_tray_command, on_show=self.show_window,
-                             on_quit=self.quit_app)
+                             on_command=self._on_tray_command,
+                             on_show=lambda: self.ui_queue.put(("command", "show")),
+                             on_quit=lambda: self.ui_queue.put(("command", "quit")))
 
         self.root = tk.Tk()
         self.root.withdraw()
@@ -185,10 +187,14 @@ class AutoTyperApp:
 
     # ------------------------------------------------------------ 热键
     def _binding_map(self) -> dict:
-        return {"start": str(self.cfg.get("hotkeys.start_key", "down") or ""),
-                "stop": str(self.cfg.get("hotkeys.stop_key", "up") or ""),
-                "panic": str(self.cfg.get("hotkeys.panic_key", "f12") or ""),
-                "reset": str(self.cfg.get("hotkeys.reset_key", "") or "")}
+        raw = {"start": str(self.cfg.get("hotkeys.start_key", "down") or ""),
+               "stop": str(self.cfg.get("hotkeys.stop_key", "up") or ""),
+               "panic": str(self.cfg.get("hotkeys.panic_key", "f12") or ""),
+               "reset": str(self.cfg.get("hotkeys.reset_key", "") or "")}
+        # 兼容旧配置：旧版输入法可能把中文/乱码写进热键名。这类键名永远匹配不上，
+        # 这里统一按“未设置”处理（设置界面 collect 时也会把旧值清掉）。
+        return {action: (key if is_valid_binding_name(key) else "")
+                for action, key in raw.items()}
 
     def _hotkey_gate(self, action: str = "") -> bool:
         if not bool(self.cfg.get("hotkeys.enabled", True)):
@@ -199,18 +205,15 @@ class AutoTyperApp:
         if action in ("reset", "panic"):
             return True
         try:
-            if int(foreground_info().get("pid") or 0) == os.getpid():
-                return False
+            info = foreground_info()
         except Exception:
-            pass
+            info = {}
+        if int(info.get("pid") or 0) == os.getpid():
+            return False
         if not bool(self.cfg.get("hotkeys.only_when_target", False)):
             return True
         target = str(self.cfg.get("hotkeys.target_process", "") or "").strip().lower()
         title = str(self.cfg.get("hotkeys.target_title_contains", "") or "").strip().lower()
-        try:
-            info = foreground_info()
-        except Exception:
-            return False
         process = str(info.get("process") or "").lower()
         window_title = str(info.get("title") or "").lower()
         return bool(target and target in process) or bool(title and title in window_title)
@@ -401,7 +404,8 @@ class AutoTyperApp:
         except Exception:
             pass
         try:
-            self.root.after(150, self._drain_queue)
+            # 40ms 轮询：热键/托盘/停止指令平均 20ms 内响应（原来 150ms 一次，按下去明显发木）
+            self.root.after(40, self._drain_queue)
         except Exception:
             pass
 
@@ -459,20 +463,34 @@ class AutoTyperApp:
                 "message": ""}
 
     def _tick(self) -> None:
+        next_delay = 300
         try:
             payload = self._status_payload()
-            if self.settings is not None:
-                self.settings.on_status(payload)
+            # 内容没变就不重复写界面变量（待命时省掉大量无意义的 Tk 重绘）
+            key = (payload.get("state_label"), payload.get("segment"), payload.get("segments"),
+                   payload.get("step_name"), payload.get("percent"), payload.get("position"),
+                   payload.get("total"), payload.get("steps_mode"))
+            if key != getattr(self, "_last_status_key", None):
+                self._last_status_key = key
+                if self.settings is not None:
+                    self.settings.on_status(payload)
             if self.tray.running:
                 tooltip = "%s · %s" % (APP_NAME, payload.get("state_label") or "待命")
                 self._last_tooltip = getattr(self, "_last_tooltip", "")
                 if tooltip != self._last_tooltip:
                     self._last_tooltip = tooltip
                     self.tray.update_tooltip(tooltip)
+            # 自适应刷新：可见且正在打字时 150ms 更跟手；托盘后台待命 800ms 更省电
+            try:
+                visible = bool(self.root.winfo_viewable())
+            except Exception:
+                visible = False
+            typing = payload.get("state_label") == STATE_LABELS.get("typing", "正在打字")
+            next_delay = 150 if (visible and typing) else (300 if visible else 800)
         except Exception:
             pass
         try:
-            self.root.after(300, self._tick)
+            self.root.after(next_delay, self._tick)
         except Exception:
             pass
 
@@ -502,6 +520,11 @@ class AutoTyperApp:
     def apply_from_ui(self, reload_ui: bool = False) -> None:
         try:
             if self.settings is not None:
+                # 先把手动编辑、但还没到 1.2 秒自动保存的楼层文本写回 self.steps；
+                # 否则“保存并应用”存的还是旧楼层，紧接着退出就丢刚敲的内容。
+                apply_editor = getattr(self.settings, "_apply_editor", None)
+                if callable(apply_editor):
+                    apply_editor()
                 self.settings.collect()
         except Exception as exc:
             self.log("收集界面设置出错：%s" % exc)

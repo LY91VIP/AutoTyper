@@ -510,7 +510,12 @@ def test_engine_stop_and_resume() -> None:
     sink = DocSink()
     engine = TypingEngine(cfg, sink=sink)
     engine.trigger()
-    time.sleep(0.25)
+    # 新版急停更即时：慢机/并行自测时 0.25s 内可能还没打出第一个字。
+    # 先等真的打出内容再停，确保这里测的是“中途停”而不是线程调度抖动。
+    deadline = time.time() + 3.0
+    while time.time() < deadline and not sink.text():
+        time.sleep(0.01)
+    time.sleep(0.15)
     engine.stop()
     check("引擎：停止后线程结束", wait_done(engine, 10))
     first = sink.text()
@@ -691,6 +696,12 @@ def test_hotkey_gate_actions() -> None:
     while not hk._queue.empty():
         rejected.append(hk._queue.get_nowait())
     check("热键门控：gate 拒绝时不触发", rejected == [], str(rejected))
+
+    legacy_cfg = types.SimpleNamespace(cfg=make_cfg(reset_key="中", start_key="·"))
+    legacy_map = AutoTyperApp._binding_map(legacy_cfg)
+    check("热键门控：旧版非法键名在启动映射时被忽略",
+          legacy_map.get("reset") == "" and legacy_map.get("start") == ""
+          and legacy_map.get("stop") == "up", str(legacy_map))
 
 
 def test_hook_install() -> None:
@@ -961,6 +972,374 @@ def test_next_segment_text() -> None:
     check("预览：全部打完后返回 None", engine.next_segment_text() is None)
 
 
+def test_indent_by_target_process() -> None:
+    """自动缩进要按“真正要打进去的程序”判定，而不是按设置窗口（本程序）判定。"""
+    import autotyper.engine as engine_module
+
+    class ProcSink(DocSink):
+        def __init__(self, process):
+            super().__init__()
+            self.process = process
+
+        def process_name(self):
+            return self.process
+
+    steps = [{"name": "代码", "text": "if x:\n    y = 1"}]
+    cfg = make_steps_config(steps, source={"indent_mode": "auto", "resume_last_position": False})
+    # 在设置窗口里（本程序前台）重新载入：此时无法判定目标程序，先保持缩进
+    sink = ProcSink("打字助手.exe")
+    engine = TypingEngine(cfg, sink=sink)
+    engine.reload_text(keep_position=True)
+    check("缩进：设置窗口里重载时先保留原样", engine._text == "if x:\n    y = 1", repr(engine._text))
+    # 点到 PyCharm 后按 ↓：按目标程序自动改成 strip（IDE 会自动缩进）
+    original = engine_module.foreground_info
+    engine_module.foreground_info = lambda: {
+        "hwnd": 11, "pid": 4242, "process": "pycharm64.exe", "title": "demo.py - PyCharm"}
+    try:
+        ok, message = engine.trigger()
+        finished = wait_done(engine)
+    finally:
+        engine_module.foreground_info = original
+    check("缩进：在 PyCharm 里开打会自动去掉前导缩进",
+          ok and finished and sink.text() == "if x:\ny = 1", repr(sink.text()))
+    check("缩进：布局按目标程序重新判定后保持 strip",
+          engine._text == "if x:\ny = 1", repr(engine._text))
+
+    # 普通程序（记事本）仍保留缩进
+    sink2 = ProcSink("notepad.exe")
+    engine2 = TypingEngine(make_steps_config(steps, source={"indent_mode": "auto", "resume_last_position": False}),
+                           sink=sink2)
+    engine_module.foreground_info = lambda: {
+        "hwnd": 12, "pid": 4343, "process": "notepad.exe", "title": "无标题 - 记事本"}
+    try:
+        engine2.trigger()
+        wait_done(engine2)
+    finally:
+        engine_module.foreground_info = original
+    check("缩进：普通程序里保持原样缩进", sink2.text() == "if x:\n    y = 1", repr(sink2.text()))
+
+
+def test_progress_bound_to_content() -> None:
+    """进度必须属于同一份内容：换内容/载入新演示/旧版无指纹 state 都不能半截续打。"""
+    def resume_cfg(steps):
+        return make_steps_config(steps, source={"resume_last_position": True})
+
+    steps_a = [{"name": "旧", "text": "A" * 20}]
+    cfg_a = resume_cfg(steps_a)
+    engine_a = TypingEngine(cfg_a, sink=DocSink())
+    engine_a.position = 10
+    engine_a.save_state()
+    try:
+        with open(paths.STATE_PATH, "r", encoding="utf-8") as handle:
+            saved = json.load(handle)
+    except Exception:
+        saved = {}
+    check("进度：state 里带内容指纹", bool(saved.get("content")) and saved.get("position") == 10,
+          str(saved))
+
+    steps_b = [{"name": "新1", "text": "B" * 10}, {"name": "新2", "text": "C" * 20}]
+    engine_b = TypingEngine(resume_cfg(steps_b), sink=DocSink())
+    check("进度：换成更长的另一份内容后不再半截续打", engine_b.position == 0, str(engine_b.position))
+
+    # 旧版（v1.1.2 及以前）的 state 没有 content 指纹：script 对得上就兼容迁移，
+    # 迁移后立刻补上指纹；script 对不上 / 位置越界则不认。
+    with open(paths.STATE_PATH, "w", encoding="utf-8") as handle:
+        json.dump({"script": "示例_问候与排序.py.txt", "position": 10}, handle)
+    engine_legacy = TypingEngine(resume_cfg(steps_b), sink=DocSink())
+    check("进度：旧版无指纹 state 在 script 匹配时兼容续打", engine_legacy.position == 10,
+          str(engine_legacy.position))
+    try:
+        with open(paths.STATE_PATH, "r", encoding="utf-8") as handle:
+            migrated = json.load(handle)
+    except Exception:
+        migrated = {}
+    check("进度：兼容迁移后立即补上 content 指纹",
+          migrated.get("content") == engine_legacy._content_fp and migrated.get("position") == 10,
+          str(migrated))
+
+    with open(paths.STATE_PATH, "w", encoding="utf-8") as handle:
+        json.dump({"script": "别的脚本.txt", "position": 10}, handle)
+    engine_other_script = TypingEngine(resume_cfg(steps_b), sink=DocSink())
+    check("进度：旧版 state 属于别的脚本时不认", engine_other_script.position == 0,
+          str(engine_other_script.position))
+
+    with open(paths.STATE_PATH, "w", encoding="utf-8") as handle:
+        json.dump({"script": "示例_问候与排序.py.txt", "position": 9999}, handle)
+    engine_bad_pos = TypingEngine(resume_cfg(steps_b), sink=DocSink())
+    check("进度：旧版 state 位置越界时不认", engine_bad_pos.position == 0,
+          str(engine_bad_pos.position))
+
+    total_b = engine_b.total_chars()
+    with open(paths.STATE_PATH, "w", encoding="utf-8") as handle:
+        json.dump({"script": "示例_问候与排序.py.txt", "position": total_b}, handle)
+    engine_done = TypingEngine(resume_cfg(steps_b), sink=DocSink())
+    check("进度：旧版“已打完”的 state 兼容为 done",
+          engine_done.position == total_b and engine_done.status()["state"] == "done",
+          "%s / %s" % (engine_done.position, engine_done.status()["state"]))
+
+    # 同一份内容还是能正常断点续打
+    engine_b.position = 10
+    engine_b.save_state()
+    engine_resume = TypingEngine(resume_cfg(steps_b), sink=DocSink())
+    check("进度：同一份内容仍能断点续打", engine_resume.position == 10, str(engine_resume.position))
+
+    # 只改“每段字数”不改变整段文本，不应清掉进度
+    cfg_seg = resume_cfg(steps_b)
+    engine_seg = TypingEngine(cfg_seg, sink=DocSink())
+    engine_seg.position = 10
+    engine_seg.save_state()
+    cfg_seg.set("source.chars_per_segment", 7)
+    engine_seg.reload_text(keep_position=True)
+    check("进度：只改每段字数不清进度", engine_seg.position == 10, str(engine_seg.position))
+
+    # 运行中内容被替换（例如载入新演示）→ 立刻归零
+    cfg_c = resume_cfg(steps_b)
+    engine_c = TypingEngine(cfg_c, sink=DocSink())
+    engine_c.position = 10
+    cfg_c.data["steps"] = [{"name": "新演示", "text": "D" * 50}]
+    engine_c.reload_text(keep_position=True)
+    check("进度：运行中载入新内容自动回到开头", engine_c.position == 0, str(engine_c.position))
+
+    # 位置落在段中时，预览返回的是“剩余还要打的”部分，和续打范围一致
+    engine_cfg = make_steps_config([{"name": "一层", "text": "abcdef"}])
+    engine_pos = TypingEngine(engine_cfg, sink=DocSink())
+    engine_pos.position = 2
+    info = engine_pos.next_segment_text()
+    check("预览：从当前进度开始显示剩余内容", bool(info) and info["text"] == "cdef", str(info))
+
+
+def test_stop_responsiveness() -> None:
+    """急停/切窗时不能被长停顿卡住，也不能在半截错字上停下。"""
+    steps = [{"name": "代码", "text": "abcdef"}]
+    # 1) 错字计划里的 2 秒停顿：按停止后应立刻收尾（删掉错字），而不是等 2 秒或等 join 超时
+    cfg = make_steps_config(
+        steps,
+        timing={"char_delay_ms": 100, "char_delay_jitter_pct": 0, "burst_mode": False,
+                "thinking_pause_chance": 0.0},
+        human={"typo_rate": 1.0, "transpose_rate": 0.0, "double_char_rate": 0.0,
+               "fix_delay_min_ms": 2000, "fix_delay_max_ms": 2000,
+               "late_notice_rate": 0.0, "skip_fix_rate": 0.0})
+    sink = DocSink()
+    engine = TypingEngine(cfg, sink=sink)
+    original_fg = engine_module_foreground_info()
+    try:
+        set_engine_foreground(lambda: {"hwnd": 1, "pid": 999999, "process": "notepad.exe",
+                                       "title": "记事本"})
+        engine.trigger()
+        time.sleep(0.25)
+        begin = time.perf_counter()
+        engine.stop()
+        elapsed = time.perf_counter() - begin
+    finally:
+        set_engine_foreground(original_fg)
+    check("急停：错字计划的长停顿不再是 3 秒卡顿（0.5 秒内停住）",
+          elapsed < 0.5, "%.3fs" % elapsed)
+    check("急停：停下后屏幕上不留半截错字（错字已退格改回）", sink.text() == "", repr(sink.text()))
+    check("急停：状态下为已停止且进度没乱跳",
+          engine.status().get("state") == "stopped" and engine.position == 0,
+          "%s / %s" % (engine.status().get("state"), engine.position))
+
+    # 2) 普通字符的停顿期间按停止：这格直接不打了
+    cfg2 = make_steps_config(
+        steps,
+        timing={"char_delay_ms": 600, "char_delay_jitter_pct": 0, "burst_mode": False,
+                "thinking_pause_chance": 0.0})
+    sink2 = DocSink()
+    engine2 = TypingEngine(cfg2, sink=sink2)
+    try:
+        set_engine_foreground(lambda: {"hwnd": 1, "pid": 999999, "process": "notepad.exe",
+                                       "title": "记事本"})
+        engine2.trigger()
+        time.sleep(0.08)
+        begin = time.perf_counter()
+        engine2.stop()
+        elapsed2 = time.perf_counter() - begin
+    finally:
+        set_engine_foreground(original_fg)
+    check("急停：字符停顿中也能立刻停住", elapsed2 < 0.3, "%.3fs" % elapsed2)
+    check("急停：字符停顿中停止不会多打一个字符", sink2.text() == "", repr(sink2.text()))
+
+    # 3) 停顿期间切到别的窗口：这一格不能打进新窗口
+    cfg3 = make_steps_config(
+        steps,
+        timing={"char_delay_ms": 300, "char_delay_jitter_pct": 0, "burst_mode": False,
+                "thinking_pause_chance": 0.0},
+        safety={"pause_on_focus_change": True})
+    sink3 = DocSink()
+    engine3 = TypingEngine(cfg3, sink=sink3)
+    pid_now = {"value": 111}
+    original_pid = engine_module_foreground_pid()
+    try:
+        set_engine_foreground(lambda: {"hwnd": 1, "pid": pid_now["value"], "process": "notepad.exe",
+                                       "title": "记事本"})
+        set_engine_foreground_pid(lambda: pid_now["value"])
+        engine3.trigger()
+        time.sleep(0.06)
+        pid_now["value"] = 222
+        finished = wait_done(engine3)
+    finally:
+        set_engine_foreground(original_fg)
+        set_engine_foreground_pid(original_pid)
+    check("切窗：停顿期间切窗后不会把字符打进别的窗口",
+          finished and sink3.text() == "", repr(sink3.text()))
+
+
+def engine_module_foreground_info():
+    import autotyper.engine as engine_module
+    return engine_module.foreground_info
+
+
+def set_engine_foreground(fn):
+    import autotyper.engine as engine_module
+    engine_module.foreground_info = fn
+
+
+def engine_module_foreground_pid():
+    import autotyper.engine as engine_module
+    return engine_module.foreground_pid
+
+
+def set_engine_foreground_pid(fn):
+    import autotyper.engine as engine_module
+    engine_module.foreground_pid = fn
+
+
+def test_reload_while_typing_stops_worker() -> None:
+    """打字中换内容：旧 worker 必须停，不能把旧 position 配着新指纹写进 state。"""
+    cfg = make_steps_config([{"name": "旧", "text": "A" * 300}],
+                            source={"resume_last_position": True})
+    sink = DocSink()
+    engine = TypingEngine(cfg, sink=sink)
+    original_fg = engine_module_foreground_info()
+    set_engine_foreground(lambda: {"hwnd": 1, "pid": 999999, "process": "notepad.exe",
+                                   "title": "记事本"})
+    try:
+        engine.trigger()
+        deadline = time.time() + 3.0
+        while time.time() < deadline and not sink.text():
+            time.sleep(0.01)
+        time.sleep(0.05)
+        check("重载：换内容前已经打了一部分", bool(sink.text()), "%d 字符" % len(sink.text()))
+        cfg.set_steps([{"name": "新", "text": "B" * 60}])
+        engine.reload_text(keep_position=True)
+        check("重载：打字中换内容会停掉旧 worker", not engine.status()["typing"],
+              str(engine.status().get("typing")))
+        check("重载：换内容后进度归零", engine.position == 0, str(engine.position))
+        try:
+            with open(paths.STATE_PATH, "r", encoding="utf-8") as handle:
+                state = json.load(handle)
+        except Exception:
+            state = {}
+        check("重载：state 是“新指纹 + 0 进度”",
+              state.get("content") == engine._content_fp and state.get("position") == 0,
+              str(state))
+        fresh = DocSink()
+        engine.sink = fresh
+        engine.trigger()
+        finished = wait_done(engine)
+        check("重载：随后从新内容开头完整打完", finished and fresh.text() == engine._text,
+              repr(fresh.text()[:60]))
+    finally:
+        set_engine_foreground(original_fg)
+
+
+def test_indent_layout_switch_resets_position() -> None:
+    """indent_mode=auto：keep↔strip 长度不同，切目标程序后旧 position 必须作废（不能漏字）。"""
+    cfg = make_steps_config([{"name": "代码", "text": "    if x:\n        y = 1"}],
+                            source={"indent_mode": "auto", "resume_last_position": True})
+    sink = DocSink()
+    original_fg = engine_module_foreground_info()
+    try:
+        set_engine_foreground(lambda: {"hwnd": 1, "pid": 999999, "process": "notepad.exe",
+                                       "title": "记事本"})
+        engine = TypingEngine(cfg, sink=sink)
+        check("缩进切换：记事本布局保留缩进", engine._text == "    if x:\n        y = 1",
+              repr(engine._text))
+        engine.trigger()
+        deadline = time.time() + 3.0
+        while time.time() < deadline and not sink.text():
+            time.sleep(0.01)
+        time.sleep(0.05)
+        engine.stop()
+        pos = engine.position
+        check("缩进切换：记事本里先打了一部分", 0 < pos < len(engine._text), str(pos))
+
+        engine2 = TypingEngine(cfg, sink=DocSink())
+        check("缩进切换：重启后同布局仍能续打", engine2.position == pos, str(engine2.position))
+        set_engine_foreground(lambda: {"hwnd": 2, "pid": 888888,
+                                       "process": "pycharm64.exe", "title": "demo.py - PyCharm"})
+        engine2.trigger()
+        check("缩进切换：布局变了 position 归零（避免错位漏字）", engine2.position == 0,
+              "%s / %r" % (engine2.position, engine2._text[:16]))
+        finished = wait_done(engine2)
+        check("缩进切换：PyCharm 的 strip 文本从头完整打完",
+              finished and engine2.sink.text() == "if x:\ny = 1", repr(engine2.sink.text()))
+    finally:
+        set_engine_foreground(original_fg)
+
+
+def test_typo_plan_focus_guard() -> None:
+    """错字计划进行中切窗：后续退格不能发进新窗口。"""
+    cfg = make_steps_config(
+        [{"name": "代码", "text": "abcdef"}],
+        timing={"char_delay_ms": 200, "char_delay_jitter_pct": 0, "burst_mode": False,
+                "thinking_pause_chance": 0.0},
+        human={"typo_rate": 1.0, "transpose_rate": 0.0, "double_char_rate": 0.0,
+               "fix_delay_min_ms": 600, "fix_delay_max_ms": 600,
+               "late_notice_rate": 0.0, "skip_fix_rate": 0.0},
+        safety={"pause_on_focus_change": True})
+    sink = DocSink()
+    engine = TypingEngine(cfg, sink=sink)
+    pid_now = {"value": 111}
+    original_fg = engine_module_foreground_info()
+    original_pid = engine_module_foreground_pid()
+    try:
+        set_engine_foreground(lambda: {"hwnd": 1, "pid": pid_now["value"],
+                                       "process": "notepad.exe", "title": "x"})
+        set_engine_foreground_pid(lambda: pid_now["value"])
+        engine.trigger()
+        deadline = time.time() + 5.0
+        while time.time() < deadline and not sink.text():
+            time.sleep(0.01)
+        check("错字中切窗：先打出了错字、正在等修正", bool(sink.text()), repr(sink.text()))
+        typed_at_switch = sink.text()
+        pid_now["value"] = 222
+        finished = wait_done(engine, 20)
+        check("错字中切窗：切窗后停住且给出提示",
+              finished and "窗口切换" in str(engine.last_message), str(engine.last_message))
+        check("错字中切窗：没把后续退格打进新窗口",
+              sink.text() == typed_at_switch, "%r -> %r" % (typed_at_switch, sink.text()))
+    finally:
+        set_engine_foreground(original_fg)
+        set_engine_foreground_pid(original_pid)
+
+
+def test_apply_from_ui_flushes_step_editor() -> None:
+    """“保存并应用”必须先把还没到自动保存时间的步骤编辑写回，否则保存的还是旧内容。"""
+    import types
+    from autotyper.app import AutoTyperApp
+    calls = []
+    class StubSettings:
+        def _apply_editor(self): calls.append("editor")
+        def collect(self): calls.append("collect")
+    class StubCfg:
+        def get(self, dotted, default=None):
+            if dotted == "behavior.input_mode": return "auto"
+            if dotted == "lock_keys.enabled": return False
+            return default
+        def save(self): calls.append("save")
+    stub = types.SimpleNamespace(
+        settings=StubSettings(), log=lambda *a, **k: None, cfg=StubCfg(),
+        sink=types.SimpleNamespace(input_mode="auto"),
+        engine=types.SimpleNamespace(reload_text=lambda keep_position=False: calls.append("reload")),
+        _restart_hotkeys=lambda: calls.append("hotkeys"),
+        apply_autostart=lambda: None, _apply_window_style=lambda: None,
+        hotkeys=types.SimpleNamespace(key_locked=False),
+        _apply_key_lock=lambda *a, **k: None)
+    AutoTyperApp.apply_from_ui(stub)
+    check("保存并应用：先刷新步骤编辑再 collect", calls[:2] == ["editor", "collect"], str(calls))
+
+
 def test_focus_guard() -> None:
     """焦点还在本程序自己的窗口上时，必须拒绝打字（否则会把内容打进设置界面）。"""
     import autotyper.engine as engine_module
@@ -1043,6 +1422,13 @@ def run_all(with_windows: bool = False) -> int:
     test_engine_steps_mode()
     test_focus_guard()
     test_next_segment_text()
+    test_indent_by_target_process()
+    test_progress_bound_to_content()
+    test_stop_responsiveness()
+    test_reload_while_typing_stops_worker()
+    test_indent_layout_switch_resets_position()
+    test_typo_plan_focus_guard()
+    test_apply_from_ui_flushes_step_editor()
     test_auto_enter_option()
     test_swallow_and_lock()
     test_case_handling()

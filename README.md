@@ -5,7 +5,7 @@
 **一层一层、像真人一样把文字打出来的 Windows 桌面工具**
 
 <p>
-  <img alt="version" src="https://img.shields.io/badge/version-1.1.2-2563eb">
+  <img alt="version" src="https://img.shields.io/badge/version-1.1.3-2563eb">
   <img alt="python" src="https://img.shields.io/badge/Python-3.10%2B-3776ab?logo=python&logoColor=white">
   <img alt="platform" src="https://img.shields.io/badge/Windows-10%20%2F%2011-0078d4?logo=windows&logoColor=white">
   <img alt="license" src="https://img.shields.io/badge/license-MIT-22c55e">
@@ -92,12 +92,25 @@
 运行自测.bat
 ```
 
-- 离线自测 **133 项**（模拟一个「带退格语义的假编辑器」，逐字符比对最终文本）；
-- 带 Windows 项共 **137 项**（低级键盘钩子、托盘图标、窗口样式、真实 `SendInput` 注入链路等）。
+- 离线自测 **169 项**（模拟一个「带退格语义的假编辑器」，逐字符比对最终文本）；
+- 带 Windows 项共 **173 项**（低级键盘钩子、托盘图标、窗口样式、真实 `SendInput` 注入链路等）。
 
 <a id="changelog"></a>
 
 ## 🆕 更新日志
+
+### v1.1.3（2026-12-19）
+- 性能：热键/托盘消息轮询 150→40ms；状态刷新按窗口可见/打字中自适应 150/300/800ms，状态没变不重复写 Tk 变量；
+  托盘回调统一走 UI 队列；自动保存楼层不再重建列表，光标和撤销都保留；
+- 改进：自动缩进按「真正要打进去的目标程序」判定（在设置窗口里不再误判）；
+- 改进：进度绑定内容指纹——换内容/载入新演示不会半截续打；只改“每段字数”不再清进度；
+- 改进：急停/切窗更快；错字计划进行中切窗也会立刻停，不把退格打进新窗口；
+- 改进：改键框只读并拦截中文/输入法键名；新增「清除」按钮，只读后也能解绑；
+- 修复：打字中换内容/重新载入时旧线程不停，会把旧进度写上新指纹（现在先停旧线程再重载）；
+- 修复：`indent_mode=auto` 时 keep↔strip 布局切换后用旧 position 续打会漏字（现在布局变化自动归零）；
+- 修复：「保存并应用」没先刷新还没到自动保存时间的楼层编辑，会保存旧内容；
+- 兼容：旧版 `state.json`（无 content 指纹）在脚本对得上时自动迁移，恢复上次进度并补写指纹；旧版非法热键名启动时忽略；
+- 自测：离线 169 项 / 含 Windows 项 173 项、设置界面 e2e 101 项全部通过。
 
 ### v1.1.2（2026-10-20）
 - 修复：「重置进度」热键在设置窗口最前面时按下去没反应——原来只要前台窗口是本程序，
@@ -149,11 +162,11 @@
 
 **不想折腾 Python？** 直接下载打包好的 Windows 版本：
 
-👉 **[Releases · AutoTyper v1.1.2](https://github.com/LY91VIP/AutoTyper/releases)**
+👉 **[Releases · AutoTyper v1.1.3](https://github.com/LY91VIP/AutoTyper/releases)**
 
 | 文件 | 说明 |
 | --- | --- |
-| `AutoTyper_v1.1.2_win64.zip` | Windows 10 / 11 64 位，解压即用，无需安装 Python |
+| `AutoTyper_v1.1.3_win64.zip` | Windows 10 / 11 64 位，解压即用，无需安装 Python |
 
 解压后目录大致是这样：
 
@@ -169,7 +182,7 @@ AutoTyper/
 └─ 使用说明.txt
 ```
 
-> SHA256（v1.1.2）：`23615420AE7F3C75C58AE0294338145001C39B96BA9442A0267DB6680885F75E`
+> SHA256（v1.1.3）：`E5AECE7EFADCDC2F17ECB6775189B173C66969F7E5C83D99139EDFF785DCD9CD`
 
 <a id="quickstart"></a>
 

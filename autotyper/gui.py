@@ -13,7 +13,7 @@ from tkinter import filedialog, font as tkfont, messagebox, ttk
 from . import habits
 from . import paths
 from .config import DEFAULTS
-from .win32_input import name_to_vk, vk_to_label
+from .win32_input import is_valid_binding_name, name_to_vk, vk_to_label
 
 BG = "#f4f6f8"
 CARD = "#ffffff"
@@ -374,13 +374,20 @@ class SettingsWindow:
             row = ttk.Frame(tab)
             row.grid(row=index, column=0, columnspan=2, sticky="ew", pady=3)
             ttk.Label(row, text=label, width=22).pack(side="left")
-            var = tk.StringVar(value=str(self.cfg.get("hotkeys.%s_key" % action, "") or ""))
+            initial = str(self.cfg.get("hotkeys.%s_key" % action, "") or "")
+            if initial and not is_valid_binding_name(initial):
+                initial = ""   # 旧版本被输入法写坏的键名：显示为“未设置”
+            var = tk.StringVar(value=initial)
             self._binding_vars[action] = var
-            entry = ttk.Entry(row, textvariable=var, width=12, justify="center")
+            # 只读：键名只能通过“按下新键”捕获，避免手动输入乱码/无效键名
+            entry = ttk.Entry(row, textvariable=var, width=12, justify="center", state="readonly")
             entry.pack(side="left", padx=6)
             self._key_entries[action] = entry
             ttk.Button(row, text="按下新键",
                        command=lambda act=action: self._begin_capture(act)).pack(side="left")
+            ttk.Button(row, text="清除", width=5,
+                       command=lambda act=action: self._clear_binding(act)).pack(
+                           side="left", padx=(4, 0))
         ttk.Label(tab, justify="left",
                   text=("「重置进度」键默认不绑定（防止误按），点「按下新键」就能设置。\n"
                         "「重置进度 / 紧急停止」随时可按（设置窗口在最前面时也能用）；"
@@ -536,7 +543,13 @@ class SettingsWindow:
         return self._selected_index
 
     def _on_step_select(self, _event=None) -> None:
-        self._selected_index = self._selected_step_index()
+        new_index = self._selected_step_index()
+        if new_index == self._selected_index:
+            return
+        if self.steps and 0 <= self._selected_index < len(self.steps):
+            # 先把上一层编辑器里还没自动保存的改动写回并落盘，再加载新层，避免快速切换丢内容
+            self.apply_steps_now(announce=False)
+        self._selected_index = new_index
         self._load_step_editor(self._selected_index, select=False)
 
     def _load_step_editor(self, index: int, select: bool = False) -> None:
@@ -546,6 +559,11 @@ class SettingsWindow:
         self.step_name_var.set(str(step.get("name") or ""))
         self.step_text.delete("1.0", "end")
         self.step_text.insert("1.0", str(step.get("text") or ""))
+        try:
+            # 载入层内容属于初始化，不该进入撤销栈：否则按 Ctrl+Z 会把整层清空
+            self.step_text.edit_reset()
+        except Exception:
+            pass
         if select and index < len(self.step_tree.get_children()):
             try:
                 self.step_tree.selection_set(str(index))
@@ -569,23 +587,48 @@ class SettingsWindow:
         if str(index) in self.step_tree.get_children():
             self.step_tree.selection_set(str(index))
         self._load_step_editor(index, select=False)
-        total = sum(len(str(item.get("text") or "")) for item in self.steps)
-        self.steps_summary_var.set("共 %d 层，%d 个字符" % (len(self.steps), total))
+        self._update_summary()
         self._update_sync_warning()
 
-    def _apply_editor(self) -> None:
+    def _update_summary(self) -> None:
+        total = sum(len(str(item.get("text") or "")) for item in self.steps)
+        self.steps_summary_var.set("共 %d 层，%d 个字符" % (len(self.steps), total))
+
+    def _update_current_step_row(self) -> None:
+        """只刷新当前层在列表里的名字/预览和底部统计，不重建列表、不重载编辑器。"""
+        index = self._selected_index
+        if 0 <= index < len(self.steps) and str(index) in self.step_tree.get_children():
+            step = self.steps[index]
+            text = str(step.get("text") or "")
+            preview = text.replace("\n", " ⏎ ")[:64]
+            self.step_tree.item(str(index),
+                                values=(step.get("name") or ("第 %d 层" % (index + 1)), preview))
+        self._update_summary()
+
+    def _apply_editor(self) -> bool:
         if not self.steps:
-            return
+            return False
         index = self._selected_index
         if not (0 <= index < len(self.steps)):
-            return
+            return False
         text = self.step_text.get("1.0", "end-1c")
         name = self.step_name_var.get().strip() or ("第 %d 层" % (index + 1))
         if self.steps[index].get("text") == text and self.steps[index].get("name") == name:
-            return
+            return False
         self.steps[index] = {"name": name, "text": text}
+        return True
 
-    def apply_steps_now(self) -> None:
+    def _cancel_step_autosave(self) -> None:
+        job = self._step_autosave_job
+        self._step_autosave_job = None
+        if job is not None:
+            try:
+                self.root.after_cancel(job)
+            except Exception:
+                pass
+
+    def apply_steps_now(self, announce: bool = True) -> None:
+        self._cancel_step_autosave()
         self._apply_editor()
         self.collect()
         self.cfg.set_steps(self.steps)
@@ -595,8 +638,10 @@ class SettingsWindow:
             self.app.engine.reload_text(keep_position=True)
         except Exception:
             pass
-        self.refresh_steps_view(preferred=self._selected_index)
-        self.hint_var.set("已保存（立即生效）")
+        # 不整表重建/不重载编辑器：否则光标会被重置、撤销记录也会被冲掉
+        self._update_current_step_row()
+        if announce:
+            self.hint_var.set("已保存（立即生效）")
 
     def add_step(self) -> None:
         self._apply_editor()
@@ -644,6 +689,7 @@ class SettingsWindow:
         except Exception as exc:
             messagebox.showerror("读不了这个文件", str(exc))
             return
+        self._apply_editor()
         added = 0
         for line in lines:
             if not line.strip():
@@ -798,7 +844,11 @@ class SettingsWindow:
     def collect_hotkeys(self) -> None:
         for action, var in self._binding_vars.items():
             try:
-                self.cfg.set("hotkeys.%s_key" % action, str(var.get() or "").strip().lower())
+                key = str(var.get() or "").strip().lower()
+                if key and not is_valid_binding_name(key):
+                    key = ""
+                    var.set("")   # 顺手清掉旧版本遗留的非法键名（例如输入法中文）
+                self.cfg.set("hotkeys.%s_key" % action, key)
             except Exception:
                 pass
 
@@ -886,6 +936,13 @@ class SettingsWindow:
             # 用户先按到 Shift/Ctrl 之类时不结束捕获，继续等他按真正的键
             self.hint_var.set("按 Shift/Ctrl/Alt 这类键不算，请按你真正想用的那个键……（Esc 取消）")
             return "break"
+        if (keysym == "Process" or keysym.startswith("dead")
+                or (len(keysym) == 1 and not keysym.isascii())):
+            # 中文输入法开着时，按键会变成组合字符（如“中”“，”）或 Process：
+            # 绝不能让这种字符当成键名写进配置，否则热键会变成永远匹配不上的 VK_0xXXXX
+            self.hint_var.set("检测到中文/输入法字符（%s）：请切到英文输入法后再按一次……（Esc 取消）"
+                              % (keysym if keysym and len(keysym) == 1 else "输入法"))
+            return "break"
         self._finish_capture(keysym)
         return "break"
 
@@ -949,12 +1006,15 @@ class SettingsWindow:
             return mapping[keysym]
         if keysym.startswith("F") and keysym[1:].isdigit():
             return keysym.lower()
-        if len(keysym) == 1 and keysym.isprintable():
+        if len(keysym) == 1 and keysym.isascii() and keysym.isprintable() and not keysym.isspace():
             return keysym.lower()
         return ""
 
     def _set_binding(self, action: str, key: str) -> None:
         key = (key or "").strip().lower()
+        if key and not is_valid_binding_name(key):
+            self.hint_var.set("这个键名不能用：%s（请点「按下新键」重新捕获）" % key)
+            return
         cleared = []
         if key:
             for other, var in self._binding_vars.items():
@@ -971,6 +1031,22 @@ class SettingsWindow:
         try:
             # 先把界面上的按键写回配置，再让 app 用新配置重启热键；
             # 少这一步会出现“界面显示新键、钩子却还在监听旧键”的假生效。
+            self.collect_hotkeys()
+            self.app.apply_hotkeys_live()
+        except Exception:
+            pass
+
+    def _clear_binding(self, action: str) -> None:
+        """解绑：改键框设为只读后不能手动删字，用这个按钮把该动作的键清掉。"""
+        if action not in self._binding_vars:
+            return
+        try:
+            self._cancel_capture_ui()
+        except Exception:
+            pass
+        self._binding_vars[action].set("")
+        self.hint_var.set("已清除「%s」的按键（不再绑定）" % ACTION_NAMES.get(action, action))
+        try:
             self.collect_hotkeys()
             self.app.apply_hotkeys_live()
         except Exception:
@@ -1468,9 +1544,14 @@ class SettingsWindow:
                 text += "：%s" % step_name
             if segments or percent:
                 text += " · %.1f%%" % percent
-            self.status_var.set(text)
-            self.detail_var.set("已打 %d / %d 个字符"
-                                % (info.get("position") or 0, info.get("total") or 0))
+            # 只在内容变化时写变量，避免每次刷新都触发无意义的 Tk 重绘
+            if text != getattr(self, "_last_status_text", None):
+                self._last_status_text = text
+                self.status_var.set(text)
+            detail = "已打 %d / %d 个字符" % (info.get("position") or 0, info.get("total") or 0)
+            if detail != getattr(self, "_last_status_detail", None):
+                self._last_status_detail = detail
+                self.detail_var.set(detail)
             message = str(info.get("message") or "")
             if message:
                 self.hint_var.set(message)
