@@ -504,9 +504,10 @@ def test_engine_stop_and_resume() -> None:
             "    left = [x for x in items if x < pivot]\n"
             "    right = [x for x in items if x > pivot]\n"
             "    return quicksort(left) + quicksort(right)\n")
+    # 这个用例只测“中途停 → 续打”。不开错字：否则第一个字若正好在错字计划里，
+    # “有字再停”会赶上它退格收尾，镜头里可能瞬间又变 0 字（曾偶发失败）。
     cfg = make_config(text, timing={"char_delay_ms": 4},
-                      human={"typo_rate": 0.2, "late_notice_rate": 0.5,
-                             "fix_delay_min_ms": 2, "fix_delay_max_ms": 4})
+                      human={"typo_rate": 0.0, "late_notice_rate": 0.0})
     sink = DocSink()
     engine = TypingEngine(cfg, sink=sink)
     engine.trigger()

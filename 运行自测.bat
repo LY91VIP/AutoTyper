@@ -1,13 +1,14 @@
 @echo off
 chcp 65001 >nul
 cd /d "%~dp0"
-if exist "%~dp0´ò×ÖÖúÊÖ.exe" (
-  "%~dp0´ò×ÖÖúÊÖ.exe" --selftest --with-windows
+echo æ­£åœ¨è¿è¡Œè‡ªæµ‹ï¼ˆçº¦ 1~2 åˆ†é’Ÿï¼Œè¯·å‹¿å…³é—­è¿™ä¸ªçª—å£ï¼‰â€¦â€¦
+if exist "%~dp0æ‰“å­—åŠ©æ‰‹.exe" (
+  "%~dp0æ‰“å­—åŠ©æ‰‹.exe" --selftest --with-windows
 ) else (
   "%~dp0..\..\.venv\Scripts\python.exe" "%~dp0AutoTyper.pyw" --selftest --with-windows
 )
 set code=%errorlevel%
 echo.
-if %code% neq 0 (echo ×Ô²âÓĞÊ§°ÜÏî£¬´íÎóÂë£º%code%) else (echo ×Ô²âÈ«²¿Í¨¹ı)
+if %code% neq 0 (echo è‡ªæµ‹æœ‰å¤±è´¥é¡¹ï¼Œé”™è¯¯ç ï¼š%code%) else (echo è‡ªæµ‹å…¨éƒ¨é€šè¿‡)
 pause
 exit /b %code%
