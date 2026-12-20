@@ -155,9 +155,8 @@
 
 <a id="screenshots"></a>
 
-## 📸 界面截图
+## 📸 界面截图（v1.2.0 HTML 界面）
 
-> 以下为旧版 Tkinter 界面截图；v1.2.0 起是 HTML / WebView2 界面（布局不同），请以实际程序为准。
 
 <table>
   <tr>
@@ -169,7 +168,7 @@
     <td align="center"><img src="docs/screenshots/04-keys.png" alt="控制按键" width="420"><br><sub>④ 控制按键：改键、重置进度键、目标程序、演示模式</sub></td>
   </tr>
   <tr>
-    <td align="center" colspan="2"><img src="docs/screenshots/05-more.png" alt="更多选项" width="420"><br><sub>⑤ 更多：运行方式、输入方式、配置文件</sub></td>
+    <td align="center" colspan="2"><img src="docs/screenshots/05-more.png" alt="更多选项" width="420"><br><sub>⑤ 更多：主题与背景、运行方式、输入方式、配置文件</sub></td>
   </tr>
 </table>
 
@@ -292,7 +291,7 @@ AutoTyper/
 ├─ requirements.txt         # 运行/打包依赖（pywebview、pythonnet）
 ├─ 更新日志.md               # 更新日志
 ├─ 使用说明.txt              # 给最终用户的使用说明
-└─ docs/screenshots/        # README 截图（旧 Tk 界面）
+└─ docs/screenshots/        # README 截图（v1.2.0 HTML 界面）
 ```
 
 <a id="faq"></a>
