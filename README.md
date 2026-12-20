@@ -2,13 +2,14 @@
 
 # ⌨️ 打字助手 · AutoTyper
 
-**一层一层、像真人一样把文字打出来的 Windows 桌面工具**
+**不是粘贴，是一字一句「打」出来的 Windows 拟人打字助手**
 
 <p>
   <img alt="version" src="https://img.shields.io/badge/version-1.2.0-2563eb">
   <img alt="python" src="https://img.shields.io/badge/Python-3.10%2B-3776ab?logo=python&logoColor=white">
   <img alt="platform" src="https://img.shields.io/badge/Windows-10%20%2F%2011-0078d4?logo=windows&logoColor=white">
   <img alt="license" src="https://img.shields.io/badge/license-MIT-22c55e">
+  <img alt="ui" src="https://img.shields.io/badge/UI-HTML%20%2B%20WebView2-0ea5e9">
   <img alt="selfcheck" src="https://github.com/LY91VIP/AutoTyper/actions/workflows/selfcheck.yml/badge.svg">
 </p>
 
@@ -28,18 +29,20 @@
 
 ## 📝 这是什么
 
-**打字助手（AutoTyper）** 是一个绿色免安装的 Windows 桌面小工具：你把要打的内容按「楼层」分好，然后按一下 `↓`，它就会**一层一层、像真人一样**把文字打到你当前选中的程序里。
+**打字助手（AutoTyper）** 是一款 Windows 桌面拟人打字工具：你把要输入的内容按「楼层」整理好，按一下 `↓` 打一层——它不会整段粘贴，而是**逐字模拟键盘输入**，有快有慢、有停顿，偶尔打错再退格改对，像真的有人在屏幕前敲字。
 
-它不是简单地「粘贴文本」——它会模拟真人打字的节奏：
+适合 **录屏演示、编程教学、分步骤录入** 这些需要「看见输入过程」的场景；代码编辑器、记事本、浏览器输入框，只要目标程序能接收键盘输入，都能用。
 
-- 按键之间有快有慢、有随机抖动，不会像机器人一样匀速；
-- 会偶尔打错字（按到旁边的键、两个字母打反、重复一个字母），然后停顿一下、退格改对；
-- 有时会「先打后改」，多打几个字再回头修正；
-- 遇到标点、换行会自然停顿，偶尔还有「思考」的小停顿。
+它不只是「模拟打字」，还是一套完整的桌面工具：
 
-同时它又是一个正经的桌面程序：全局热键、托盘待命、设置界面自动保存、焦点切换自动暂停、一键紧急停止。
+- **分层输入**：按「楼层」组织内容，一层一次 `↓`；可从文本 / 脚本导入，按行或固定字数分段，自动识别代码缩进，断点续打。
+- **拟人节奏**：字间隔随机抖动、快慢交替、标点 / 换行 / 空格停顿、思考停顿，以及错字与自我修正、晚发现错误。
+- **全局热键与安全**：默认 `↓` 开始 / 继续、`↑` 停止、`F12` 紧急停止，全部可改键；可把 `↓/↑` 拦截限定在指定程序；窗口切走自动停；演示模式可锁字母键（按住 `Esc` 2 秒解锁）。
+- **打字习惯校准**：照着示例正常打一段，自动测出你的节奏并套用到速度、停顿、错字率等参数（只记按键间隔，不保存你打的内容）。
+- **v1.2.0 全新 HTML 界面**：原生窗口内嵌 Edge WebView2（不是浏览器）；①~⑤ 分区、自动保存；浅色 / 深色主题；图片 / GIF / 视频背景，先预览再应用，毛玻璃与遮暗可调。
+- **绿色省心**：整个文件夹拷走即用，托盘待命、静默启动、开机自启；配置 / 进度 / 演示都是本地文件，不联网。
 
-> v1.2.0 起设置界面换成 **HTML + 原生窗口内嵌 Edge WebView2**（pywebview / pythonnet）；核心逻辑仍然是纯 Python 标准库 + Windows API：键盘注入用 `SendInput`，全局热键用低级键盘钩子（`WH_KEYBOARD_LL`），托盘用 `Shell_NotifyIconW`，全部通过 `ctypes` 直接调用。
+> 技术底色：核心逻辑是纯 Python 标准库 + Windows API —— `SendInput` 键盘注入、`WH_KEYBOARD_LL` 全局热键、`Shell_NotifyIconW` 系统托盘；v1.2.0 的界面层通过 pywebview + pythonnet 内嵌 WebView2。
 
 <a id="features"></a>
 
