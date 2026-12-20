@@ -1,0 +1,1451 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>打字助手 · 设置</title>
+<style>
+  :root{
+    --bg:#f4f6fa; --card:#ffffff; --ink:#23272f; --muted:#8a90a0;
+    --line:#e6e9f0; --accent:#2563eb; --accent-dark:#1d4ed8;
+    --good:#047857; --bad:#c2410c; --warn:#d97706; --sel:#eef4ff;
+    --radius:12px; --shadow:0 1px 3px rgba(20,30,60,.08);
+    --head-bg:rgba(244,246,250,.95);
+    --chip-bg:#ffffff; --hover-bg:#f7faff; --hover-border:#c9dbff;
+    --input-bg:#ffffff; --editor-bg:#fbfcfe;
+    --soft-bg:#eef4ff; --soft-border:#d9e6ff; --soft-flash:#dcebff;
+    --soft2-bg:#f4f6fa; --track:#e6e9f0;
+    --badge-bg:#eaf1ff; --badge-border:#d3e2ff; --badge-text:#1d4ed8;
+    --pill-idle-bg:#eef1f6; --pill-idle-fg:#8a90a0; --pill-idle-border:#e6e9f0;
+    --pill-typing-bg:#e7f7ee; --pill-typing-fg:#047857; --pill-typing-border:#bfe9d0;
+    --pill-done-bg:#eaf1ff; --pill-done-fg:#1d4ed8; --pill-done-border:#d3e2ff;
+    --pill-stopped-bg:#fdf1e7; --pill-stopped-fg:#d97706; --pill-stopped-border:#f6ddc3;
+    --warn-bg:#fff8e6; --warn-border:#f2d47f;
+    --overlay:rgba(20,26,40,.45);
+    --toast-bg:#23272f; --toast-fg:#ffffff;
+    --sel-border:#b9d2ff;
+  }
+  :root[data-theme="dark"]{
+    --bg:#151a21; --card:#1e242e; --ink:#e6eaf1; --muted:#98a2b3;
+    --line:#2b3340; --accent:#4d8dff; --accent-dark:#2f6fe0;
+    --good:#34d399; --bad:#f87171; --warn:#fbbf24; --sel:#20304d;
+    --shadow:0 1px 3px rgba(0,0,0,.4);
+    --head-bg:rgba(21,26,33,.95);
+    --chip-bg:#242c38; --hover-bg:#2a3341; --hover-border:#3d5580;
+    --input-bg:#171c24; --editor-bg:#171c24;
+    --soft-bg:#1f2a45; --soft-border:#31437a; --soft-flash:#26406e;
+    --soft2-bg:#1c222c; --track:#2b3340;
+    --badge-bg:#1f2a45; --badge-border:#31437a; --badge-text:#8db4ff;
+    --pill-idle-bg:#232a35; --pill-idle-fg:#98a2b3; --pill-idle-border:#323a47;
+    --pill-typing-bg:#14301f; --pill-typing-fg:#34d399; --pill-typing-border:#1d5c37;
+    --pill-done-bg:#1f2a45; --pill-done-fg:#8db4ff; --pill-done-border:#31437a;
+    --pill-stopped-bg:#3a2a14; --pill-stopped-fg:#fbbf24; --pill-stopped-border:#7a5a1d;
+    --warn-bg:#3a2f14; --warn-border:#7a6a1d;
+    --overlay:rgba(0,0,0,.55);
+    --toast-bg:#2e3542; --toast-fg:#e6eaf1;
+    --sel-border:#3d5580;
+  }
+  ::-webkit-scrollbar{width:10px;height:10px}
+  ::-webkit-scrollbar-thumb{background:var(--line);border-radius:999px}
+  ::-webkit-scrollbar-thumb:hover{background:var(--muted)}
+  ::-webkit-scrollbar-track{background:transparent}
+  *{box-sizing:border-box}
+  html{scroll-behavior:smooth}
+  html,body{margin:0;padding:0}
+  body{
+    font-family:"Microsoft YaHei UI","Segoe UI",system-ui,sans-serif;
+    background:var(--bg); color:var(--ink); font-size:14px; line-height:1.55;
+  }
+  /* 整个头部（状态栏+提示+导航）作为一个整体固定，避免两段各自 sticky 之间漏缝 */
+  .sticky-head{position:sticky; top:0; z-index:10; background:var(--head-bg)}
+  .topbar{
+    padding:10px 18px 8px;
+    background:var(--head-bg); backdrop-filter:blur(6px);
+  }
+  .topbar .row{display:flex; align-items:center; gap:12px; flex-wrap:wrap}
+  .brand{font-size:16px; font-weight:700; letter-spacing:.5px}
+  .badge{
+    font-size:11px; font-weight:600; color:var(--badge-text);
+    background:var(--badge-bg); border:1px solid var(--badge-border); border-radius:999px; padding:2px 9px;
+  }
+  #btnTheme{flex:none; padding:4px 10px; font-size:14px; line-height:1}
+  .pill{font-size:12px; font-weight:600; border-radius:999px; padding:3px 12px; border:1px solid transparent}
+  .pill.idle{background:var(--pill-idle-bg); color:var(--pill-idle-fg); border-color:var(--pill-idle-border)}
+  .pill.typing{background:var(--pill-typing-bg); color:var(--pill-typing-fg); border-color:var(--pill-typing-border)}
+  .pill.done{background:var(--pill-done-bg); color:var(--pill-done-fg); border-color:var(--pill-done-border)}
+  .pill.stopped{background:var(--pill-stopped-bg); color:var(--pill-stopped-fg); border-color:var(--pill-stopped-border)}
+  .progress-text{font-size:12px; color:var(--muted)}
+  .progress-track{flex:1 1 120px; min-width:100px; max-width:240px; height:7px; background:var(--track); border-radius:999px; overflow:hidden}
+  .progress-fill{height:100%; width:0%; background:linear-gradient(90deg,var(--accent),var(--accent-dark)); transition:width .25s}
+  .saved{font-size:11.5px; color:var(--muted)}
+  .hint{
+    margin:0; padding:6px 18px; font-size:12.5px; color:var(--accent-dark);
+    background:var(--soft-bg); border-top:1px solid var(--soft-border); border-bottom:1px solid var(--soft-border);
+    white-space:nowrap; overflow:hidden; text-overflow:ellipsis; transition:background .3s;
+  }
+  .hint.flash{background:var(--soft-flash)}
+  .nav{display:flex; gap:8px; padding:10px 18px 10px; flex-wrap:wrap;
+       background:var(--head-bg); backdrop-filter:blur(6px);
+       border-bottom:1px solid var(--line)}
+  .nav a{
+    text-decoration:none; color:var(--muted); font-size:12.5px; font-weight:600;
+    padding:5px 13px; border-radius:999px; background:var(--chip-bg); border:1px solid var(--line);
+    transition:all .15s;
+  }
+  .nav a:hover{color:var(--accent-dark); border-color:#c9dbff}
+  .nav a.active{color:#fff; background:var(--accent); border-color:var(--accent-dark)}
+  main{padding:6px 18px 26px; max-width:980px; margin:0 auto}
+  section[id]{scroll-margin-top:150px}   /* 锚点跳转时留出固定头部的位置，标题不被遮住 */
+  .card{
+    background:var(--card); border:1px solid var(--line); border-radius:var(--radius);
+    box-shadow:var(--shadow); padding:16px 18px; margin-top:12px;
+  }
+  .card-head{display:flex; align-items:baseline; justify-content:space-between; gap:10px; flex-wrap:wrap; margin-bottom:10px}
+  .card h2{margin:0; font-size:14.5px}
+  .card h2 small{color:var(--muted); font-weight:400; font-size:12px; margin-left:8px}
+  .muted{color:var(--muted); font-size:12px; line-height:1.6}
+  .muted-pre{white-space:pre-line}
+  button{
+    font:inherit; font-size:12.5px; padding:6px 13px; border-radius:8px; cursor:pointer;
+    border:1px solid var(--line); background:var(--chip-bg); color:var(--ink);
+  }
+  button:hover{border-color:var(--hover-border); background:var(--hover-bg)}
+  button.primary{background:var(--accent); border-color:var(--accent-dark); color:#fff; font-weight:600}
+  button.primary:hover{background:var(--accent-dark)}
+  button.small{padding:3px 9px; font-size:12px}
+  button.danger{color:var(--bad)}
+  button:disabled{opacity:.45; cursor:not-allowed}
+  .steps-wrap{display:grid; grid-template-columns:minmax(210px,270px) 1fr; gap:14px}
+  @media (max-width:720px){ .steps-wrap{grid-template-columns:1fr} }
+  .step-list{list-style:none; margin:0; padding:0; display:flex; flex-direction:column; gap:6px;
+             max-height:260px; overflow-y:auto}
+  .step-list li{
+    padding:8px 11px; border-radius:8px; border:1px solid var(--line); cursor:pointer;
+    display:flex; justify-content:space-between; gap:8px; align-items:center; background:var(--chip-bg); flex:none;
+  }
+  .step-list li:hover{border-color:var(--hover-border)}
+  .step-list li.sel{background:var(--sel); border-color:var(--sel-border)}
+  .step-list li.active-step{box-shadow:inset 3px 0 0 var(--good)}
+  .step-list .nm{overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
+  .step-list .idx{color:var(--muted); font-size:11px; flex:none}
+  .editor{display:flex; flex-direction:column; gap:8px}
+  .editor input,.editor textarea, .field input[type=number], .field input[type=text], .field select{
+    font:inherit; border:1px solid var(--line); border-radius:8px; padding:7px 10px; color:var(--ink);
+    background:var(--input-bg); outline:none; width:100%;
+  }
+  .editor input:focus,.editor textarea:focus,.field input:focus,.field select:focus{border-color:var(--accent)}
+  .editor textarea{
+    font-family:Consolas,"Courier New",monospace; font-size:13px; line-height:1.5;
+    min-height:200px; resize:vertical; white-space:pre;
+  }
+  .ops{display:flex; gap:6px; flex-wrap:wrap}
+  .bottom-row{display:flex; gap:6px; flex-wrap:wrap; align-items:center; margin-top:10px}
+  .fields{display:grid; grid-template-columns:repeat(auto-fill,minmax(300px,1fr)); gap:10px 20px}
+  .field{position:relative}
+  .field label{display:block; font-size:12.5px; margin-bottom:4px}
+  .field .tip{color:var(--muted); font-size:11px; margin-top:3px}
+  .field .ctl{display:flex; gap:6px; align-items:center}
+  .field.saved-ic::after{
+    content:"✓"; color:var(--good); position:absolute; right:8px; top:2px; font-size:12px;
+    animation:fade 1.2s forwards; pointer-events:none;
+  }
+  @keyframes fade{0%{opacity:1}100%{opacity:0}}
+  .checkline{display:flex; align-items:center; gap:8px; margin:4px 0}
+  .checkline input{width:15px; height:15px; accent-color:var(--accent)}
+  .group-box{border:1px solid var(--line); border-radius:10px; padding:10px 12px; margin-top:14px}
+  .group-box h3{margin:0 0 8px; font-size:13px}
+  .keyrow{display:flex; align-items:center; gap:10px; padding:8px 0; border-bottom:1px dashed var(--line); flex-wrap:wrap}
+  .keyrow:last-of-type{border-bottom:none}
+  .keyrow .kname{width:150px; font-weight:600; font-size:13px}
+  .keyrow .kval{
+    flex:0 0 130px; text-align:center; padding:5px 8px; border-radius:8px;
+    background:var(--soft2-bg); border:1px solid var(--line); font-weight:600; font-size:13px;
+  }
+  .keyrow .kval.capturing{background:var(--warn-bg); border-color:var(--warn-border); color:var(--warn); animation:pulse 1s infinite}
+  @keyframes pulse{50%{opacity:.55}}
+  .live-line{margin-top:10px; font-size:12.5px; color:var(--accent-dark); background:var(--soft-bg); padding:7px 11px; border-radius:8px}
+  .actions{display:flex; gap:8px; flex-wrap:wrap; align-items:center}
+  .actions .grow{flex:1}
+  footer{padding:14px 18px 22px; text-align:center; color:var(--muted); font-size:11.5px}
+  /* 弹窗 */
+  .overlay{
+    position:fixed; inset:0; background:var(--overlay); z-index:100;
+    display:flex; align-items:center; justify-content:center; padding:24px;
+  }
+  .overlay.hidden{display:none}
+  .modal{
+    background:var(--card); border-radius:14px; box-shadow:0 18px 50px rgba(0,0,0,.28);
+    max-width:720px; width:100%; max-height:86vh; overflow-y:auto; padding:18px 20px; color:var(--ink);
+  }
+  .modal h3{margin:0 0 8px; font-size:15px}
+  .modal .sample{
+    font-family:Consolas,monospace; font-size:12.5px; white-space:pre-wrap; background:var(--editor-bg);
+    border:1px solid var(--line); border-radius:8px; padding:10px 12px; margin:8px 0; user-select:none;
+  }
+  .modal textarea{
+    font-family:Consolas,monospace; font-size:13px; width:100%; min-height:130px; border-radius:8px;
+    border:1px solid var(--line); padding:9px 11px; outline:none; resize:vertical;
+    background:var(--input-bg); color:var(--ink);
+  }
+  .modal textarea:focus{border-color:var(--accent)}
+  .modal .bar{display:flex; gap:8px; margin-top:14px; flex-wrap:wrap}
+  .modal .bar .grow{flex:1}
+  .modal table{width:100%; border-collapse:collapse; margin:10px 0; font-size:12.5px}
+  .modal th,.modal td{border-bottom:1px solid var(--line); padding:6px 8px; text-align:left}
+  .modal th{color:var(--muted); font-weight:600; font-size:11.5px}
+  .modal td.arrow{color:var(--accent-dark); font-weight:700}
+  .modal .pre{font-family:Consolas,monospace; font-size:13px; white-space:pre-wrap; background:var(--editor-bg);
+    border:1px solid var(--line); border-radius:8px; padding:10px 12px; min-height:90px}
+  .pbar{height:7px; background:var(--line); border-radius:999px; overflow:hidden; margin-top:8px}
+  .pbar>div{height:100%; width:0%; background:var(--accent); transition:width .2s}
+  .toast{
+    position:fixed; right:18px; bottom:18px; background:var(--toast-bg); color:var(--toast-fg); font-size:12.5px;
+    padding:9px 14px; border-radius:9px; box-shadow:0 6px 18px rgba(0,0,0,.22);
+    opacity:0; transform:translateY(8px); transition:.25s; z-index:200; max-width:60vw;
+  }
+  .toast.show{opacity:1; transform:none}
+  /* ---------- 自定义背景（图片/GIF/视频）+ 毛玻璃材质 ---------- */
+  :root{--glass-blur:14px; --glass-dim:.35}
+  #wallpaperLayer{position:fixed; inset:0; z-index:0; display:none}
+  body.has-wallpaper #wallpaperLayer{display:block}
+  #wallpaperLayer img,#wallpaperLayer video{width:100%;height:100%;object-fit:cover}
+  #wallpaperDim{position:absolute;inset:0;background:#000;opacity:var(--glass-dim);pointer-events:none}
+  body.has-wallpaper main{position:relative; z-index:1}
+  body.has-wallpaper footer{position:relative; z-index:1}
+  body.has-wallpaper .sticky-head{
+    background:rgba(255,255,255,.32);
+    backdrop-filter:blur(var(--glass-blur)) saturate(1.35);
+  }
+  :root[data-theme="dark"] body.has-wallpaper .sticky-head{background:rgba(21,26,33,.42)}
+  body.has-wallpaper .topbar{background:transparent; backdrop-filter:none}
+  body.has-wallpaper .nav{background:transparent; backdrop-filter:none}
+  body.has-wallpaper .hint{background:rgba(255,255,255,.25); border-color:rgba(255,255,255,.25)}
+  :root[data-theme="dark"] body.has-wallpaper .hint{background:rgba(255,255,255,.08); border-color:rgba(255,255,255,.12)}
+  body.has-wallpaper .card{
+    background:rgba(255,255,255,.5);
+    backdrop-filter:blur(var(--glass-blur)) saturate(1.3);
+    border-color:rgba(255,255,255,.4);
+  }
+  :root[data-theme="dark"] body.has-wallpaper .card{
+    background:rgba(30,36,46,.55); border-color:rgba(255,255,255,.14);
+  }
+  body.has-wallpaper .nav a{background:rgba(255,255,255,.42); border-color:rgba(255,255,255,.35)}
+  body.has-wallpaper .nav a.active{background:var(--accent); border-color:var(--accent-dark); color:#fff}
+  :root[data-theme="dark"] body.has-wallpaper .nav a{background:rgba(255,255,255,.1); border-color:rgba(255,255,255,.14)}
+  body.has-wallpaper button{background:rgba(255,255,255,.4); border-color:rgba(255,255,255,.32)}
+  :root[data-theme="dark"] body.has-wallpaper button{background:rgba(255,255,255,.08); border-color:rgba(255,255,255,.12)}
+  body.has-wallpaper button.primary{background:var(--accent); border-color:var(--accent-dark); color:#fff}
+  body.has-wallpaper .editor input,body.has-wallpaper .editor textarea,
+  body.has-wallpaper .field input,body.has-wallpaper .field select{
+    background:rgba(255,255,255,.5); backdrop-filter:blur(8px);
+  }
+  :root[data-theme="dark"] body.has-wallpaper .editor input,
+  :root[data-theme="dark"] body.has-wallpaper .editor textarea,
+  :root[data-theme="dark"] body.has-wallpaper .field input,
+  :root[data-theme="dark"] body.has-wallpaper .field select{background:rgba(20,24,32,.45)}
+  body.has-wallpaper .live-line{background:rgba(255,255,255,.3)}
+  :root[data-theme="dark"] body.has-wallpaper .live-line{background:rgba(255,255,255,.08)}
+  body.has-wallpaper .group-box{background:rgba(255,255,255,.22); border-color:rgba(255,255,255,.3)}
+  :root[data-theme="dark"] body.has-wallpaper .group-box{background:rgba(255,255,255,.05)}
+  body.has-wallpaper .modal{
+    background:rgba(255,255,255,.62);
+    backdrop-filter:blur(var(--glass-blur)) saturate(1.3);
+  }
+  :root[data-theme="dark"] body.has-wallpaper .modal{background:rgba(30,36,46,.62)}
+  body.has-wallpaper .step-list li{background:rgba(255,255,255,.35); border-color:rgba(255,255,255,.3)}
+  :root[data-theme="dark"] body.has-wallpaper .step-list li{background:rgba(255,255,255,.06); border-color:rgba(255,255,255,.1)}
+  body.has-wallpaper .keyrow .kval{background:rgba(255,255,255,.3)}
+  :root[data-theme="dark"] body.has-wallpaper .keyrow .kval{background:rgba(255,255,255,.08)}
+  input[type=range]{accent-color:var(--accent); width:100%}
+  /* 长图滚动模式：背景随页面一起滚动（界面内容与背景同步） */
+  body.wp-scrollmode #wallpaperLayer{position:absolute; inset:0 0 auto 0; height:auto; overflow:visible}
+  body.wp-scrollmode #wallpaperLayer img{position:static; width:100%; height:auto; object-fit:fill}
+  body.wp-scrollmode #wallpaperLayer video{height:auto; min-height:100vh}
+  /* 预览弹窗：真实效果示意 */
+  .wp-preview{position:relative; height:230px; overflow:hidden; border-radius:10px;
+              border:1px solid var(--line); margin:10px 0}
+  .wp-preview.wp-scrollable{overflow-y:auto}
+  .wp-preview img,.wp-preview video{position:absolute; inset:0; width:100%; height:100%; object-fit:cover}
+  .wp-preview.wp-scrollable img{height:auto}
+  .wp-preview .wp-dim{position:absolute; inset:0; background:#000; opacity:.35; pointer-events:none}
+  .wp-preview.wp-scrollable .wp-dim{display:none}
+  .wp-preview-card{position:absolute; left:20px; right:20px; top:36px; padding:12px 15px; border-radius:10px;
+    background:rgba(255,255,255,.5); border:1px solid rgba(255,255,255,.4); font-size:13px;
+    backdrop-filter:blur(var(--glass-blur)) saturate(1.3); pointer-events:none}
+  .wp-preview-card .t{font-weight:700; margin-bottom:3px}
+  .wp-preview-card .d{color:var(--muted); font-size:12px}
+  :root[data-theme="dark"] .wp-preview-card{background:rgba(30,36,46,.55); border-color:rgba(255,255,255,.14)}
+  .wp-mode-row{display:flex; gap:8px; flex-wrap:wrap; margin:4px 0 10px}
+  .wp-mode-row button.active{background:var(--accent); border-color:var(--accent-dark); color:#fff}
+</style>
+</head>
+<body>
+
+<div id="wallpaperLayer" aria-hidden="true"></div>
+
+<div class="sticky-head">
+<header class="topbar">
+  <div class="row">
+    <span class="brand">打字助手</span>
+    <span class="badge">HTML 界面版</span>
+    <span id="statePill" class="pill idle">载入中…</span>
+    <span id="progressText" class="progress-text">—</span>
+    <div class="progress-track"><div id="progressFill" class="progress-fill"></div></div>
+    <span id="savedStamp" class="saved">改动会自动保存</span>
+    <button id="btnTheme" title="切换浅色 / 深色界面">🌙</button>
+  </div>
+</header>
+<div id="hint" class="hint">正在载入…</div>
+
+<nav class="nav" id="secNav">
+  <a href="#sec-steps" data-target="sec-steps">① 打什么</a>
+  <a href="#sec-timing" data-target="sec-timing">② 多快</a>
+  <a href="#sec-human" data-target="sec-human">③ 像不像真人</a>
+  <a href="#sec-keys" data-target="sec-keys">④ 控制按键</a>
+  <a href="#sec-more" data-target="sec-more">⑤ 更多</a>
+</nav>
+</div>
+
+<main>
+  <!-- ① 打什么 -->
+  <section id="sec-steps" class="card">
+    <div class="card-head">
+      <h2>① 打什么 <small>像盖房子一样，一层一层填：按一次 ↓ 打一层 · 改完自动保存</small></h2>
+    </div>
+    <div class="steps-wrap">
+      <ol id="stepList" class="step-list"></ol>
+      <div class="editor">
+        <input id="stepName" placeholder="这一层的名字，例如：第 1 层：打个招呼">
+        <textarea id="stepText" spellcheck="false" placeholder="这一层要打的代码（原样打，缩进会自动处理）…"></textarea>
+        <div class="muted" id="stepsSummary">—</div>
+      </div>
+    </div>
+    <div class="bottom-row">
+      <button class="small" id="btnAddFloor">➕ 新增一层</button>
+      <button class="small" id="btnMoveUp">⬆ 上移</button>
+      <button class="small" id="btnMoveDown">⬇ 下移</button>
+      <button class="small danger" id="btnDelFloor">🗑 删除</button>
+      <span style="width:10px"></span>
+      <button class="small" id="btnSaveDemo">💾 保存演示…</button>
+      <button class="small" id="btnLoadDemo">📂 载入演示…</button>
+      <button class="small" id="btnImportFile">📄 从文件导入</button>
+      <span class="grow" style="flex:1"></span>
+      <label class="checkline" style="margin:0"><input type="checkbox" id="autoEnterChk"><span>每层打完自动按回车（换行）</span></label>
+    </div>
+    <div class="bottom-row">
+      <button class="small" id="btnPreviewDemo">▶ 预览打字效果</button>
+      <button class="small" id="btnDryRun">干跑预览（不按键）</button>
+      <button class="small" id="btnResetProgress">↺ 重置进度（从头开始）</button>
+    </div>
+  </section>
+
+  <!-- ② 多快 -->
+  <section id="sec-timing" class="card">
+    <div class="card-head"><h2>② 多快 <small>改动自动保存并生效</small></h2></div>
+    <div class="fields" id="sec-timing-fields"></div>
+    <div class="muted" style="margin-top:10px">
+      提示：间隔 50~80 毫秒最像真人；太快会被编辑器当粘贴。<br>
+      想让速度和你本人一致 → 去 ③ 页点「采集我的打字习惯」。
+    </div>
+  </section>
+
+  <!-- ③ 像不像真人 -->
+  <section id="sec-human" class="card">
+    <div class="card-head"><h2>③ 像不像真人 <small>错字率 2%~4% 最自然；0 就是完全不打错</small></h2></div>
+    <div class="fields" id="sec-human-fields"></div>
+    <div class="group-box">
+      <h3>我的打字习惯（自动适配速度快慢）</h3>
+      <div class="muted" id="habitsStatus">—</div>
+      <div class="bottom-row" style="margin-top:8px">
+        <button class="small primary" id="btnHabitsOpen">采集我的打字习惯…</button>
+        <button class="small" id="btnHabitsClear">清除校准记录</button>
+      </div>
+      <div class="muted" style="margin-top:6px">只记录按键之间的间隔，不会保存你打的内容。</div>
+    </div>
+  </section>
+
+  <!-- ④ 控制按键 -->
+  <section id="sec-keys" class="card">
+    <div class="card-head">
+      <h2>④ 控制按键 <small>像游戏改键：点「按下新键」，然后直接按你想用的键；Esc 取消</small></h2>
+      <div class="ops"><button class="small" id="btnResetKeys">恢复默认按键</button></div>
+    </div>
+    <div class="checkline">
+      <input type="checkbox" id="hotkeysEnabled">
+      <label for="hotkeysEnabled">启用全局热键（关闭后只能用按钮控制）</label>
+    </div>
+    <div id="keyRows"></div>
+    <div class="muted" style="margin-top:8px">
+      「重置进度」键默认不绑定（防止误按），点「按下新键」就能设置。<br>
+      「重置进度 / 紧急停止」随时可按（本窗口在最前面时也能用）；「开始 / 停止」只在别的程序窗口最前面时响应。
+    </div>
+    <div class="live-line" id="liveLine">现在真正生效：—</div>
+    <div class="fields" id="sec-keys-fields" style="margin-top:12px"></div>
+    <div class="group-box">
+      <h3>演示模式（防止演示时误碰键盘）</h3>
+      <div class="checkline">
+        <input type="checkbox" id="lockCheck">
+        <label for="lockCheck">锁住 26 个字母键（只保留 ↓/↑ 控制）</label>
+        <span class="muted" id="lockState"></span>
+      </div>
+      <div class="muted">
+        开启后：物理字母键打不进任何程序，↓/↑ 仍可用，鼠标全程正常。<br>
+        解锁方式（任选其一）：按住 Esc 2 秒 · 右键托盘菜单 · 退出程序。
+      </div>
+    </div>
+  </section>
+
+  <!-- ⑤ 更多 -->
+  <section id="sec-more" class="card">
+    <div class="card-head"><h2>⑤ 更多 <small>运行方式 / 工具</small></h2></div>
+    <div class="fields" id="sec-more-fields"></div>
+    <div class="group-box">
+      <h3>界面外观（自定义背景 + 毛玻璃）</h3>
+      <div class="muted">
+        设置图片 / GIF / 视频作为背景后，界面功能件自动变成透明毛玻璃材质；GIF 自动循环、视频自动静音循环播放。
+      </div>
+      <div class="bottom-row" style="margin-top:8px">
+        <button class="small primary" id="btnSetWallpaper">🖼 设置背景（图片/GIF/视频）</button>
+        <button class="small" id="btnClearWallpaper">清除背景</button>
+        <span class="muted" id="wallpaperState">未设置背景</span>
+      </div>
+      <div class="fields" style="margin-top:10px">
+        <div class="field">
+          <label>毛玻璃模糊度（<span id="blurVal">14</span> px）</label>
+          <input type="range" id="wallpaperBlur" min="0" max="30" step="1" value="14">
+          <div class="tip">越大越朦胧；0 = 只透明不模糊</div>
+        </div>
+        <div class="field">
+          <label>背景遮暗（<span id="dimVal">35</span>%）</label>
+          <input type="range" id="wallpaperDim" min="0" max="80" step="5" value="35">
+          <div class="tip">把背景压暗一点，文字更清楚</div>
+        </div>
+      </div>
+    </div>
+    <div class="group-box">
+      <h3>脚本 / 工具</h3>
+      <div class="muted">当前配置文件：<span id="cfgPath">—</span></div>
+      <div class="bottom-row" style="margin-top:8px">
+        <button class="small" id="btnOpenDir">打开配置文件所在目录</button>
+        <button class="small" id="btnReloadScript">重新载入脚本</button>
+        <button class="small" id="btnRestoreDefaults">恢复默认设置</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- 底部动作 -->
+  <section class="card actions">
+    <button class="primary" id="btnSaveApply">💾 保存并应用</button>
+    <button id="btnTestType">试打几个字</button>
+    <span class="grow"></span>
+    <button id="btnHideTray">隐藏到托盘（不退出）</button>
+    <button class="danger" id="btnQuit">✖ 退出程序</button>
+  </section>
+</main>
+
+<footer>打字助手 v<span id="ver">—</span> · HTML 界面（pywebview 内嵌 WebView2，非浏览器）· 进度文件：<span id="statePath">—</span></footer>
+
+<div id="overlay" class="overlay hidden"><div class="modal" id="modalBox"></div></div>
+<div id="toast" class="toast"></div>
+
+<script>
+"use strict";
+/* ================= 基础 ================= */
+var state = { steps:[], selected:0, capturing:null, hintSeq:-1, events:[], lockTimer:null, lockHoldStart:0 };
+var boot = {};
+var inited = false;
+function $(id){ return document.getElementById(id); }
+function api(){ return window.pywebview && window.pywebview.api; }
+function call(name){
+  var args = Array.prototype.slice.call(arguments, 1);
+  if (!api()) return Promise.reject(new Error("桥接未就绪"));
+  return api()[name].apply(null, args).catch(function(e){
+    showToast("调用出错：" + (e && e.message || e));
+    return null;
+  });
+}
+var toastTimer = null;
+function showToast(text){
+  var t = $("toast"); t.textContent = text; t.classList.add("show");
+  clearTimeout(toastTimer); toastTimer = setTimeout(function(){ t.classList.remove("show"); }, 2600);
+}
+function showHint(text){
+  if (typeof text === "string" && text){
+    var h = $("hint"); h.textContent = text;
+    h.classList.remove("flash"); void h.offsetWidth; h.classList.add("flash");
+  }
+}
+function stamp(text){ $("savedStamp").textContent = text; }
+
+/* ================= 初始化 ================= */
+function init(){
+  if (inited) return;
+  inited = true;
+  state.lastEventSeq = 0;
+  call("bootstrap").then(function(b){
+    if (!b) return;
+    boot = b;
+    $("ver").textContent = b.version || "—";
+    $("cfgPath").textContent = b.config_path || "—";
+    $("statePath").textContent = b.state_path || "—";
+    state.steps = b.steps || []; state.selected = 0;
+    renderStepList(); loadEditor();
+    renderAllFields(b); renderKeys(b); renderHabitsStatus(b);
+    renderLock(b.key_locked);
+    $("autoEnterChk").checked = !!(b.source && b.source.auto_enter);
+    $("hotkeysEnabled").checked = !!b.hotkeys_enabled;
+    applyLiveLine(b);
+    applyTheme(b.ui && b.ui.theme === "dark" ? "dark" : "light");
+    applyWallpaper(b.wallpaper);
+    showHint(b.hint || "");
+    setInterval(refreshStatus, 300);
+    refreshStatus();
+    showToast("界面已就绪（桥接往返正常）");
+    try { api().smoke_ping(); } catch (e) {}
+  });
+}
+window.onerror = function(msg, src, line, col){
+  try { if (api()) api().report_error("JS错误: " + msg + " @第" + line + "行第" + col + "列"); } catch (e) {}
+  return false;
+};
+if (window.pywebview && window.pywebview.api){ setTimeout(init, 0); }
+else { window.addEventListener("pywebviewready", init); }
+
+/* ================= 状态轮询（Python→JS 全部靠这里拉取，Python 不做 evaluate_js 推送） ================= */
+var lastKey = "";
+function refreshStatus(){
+  call("get_status", state.lastEventSeq).then(function(res){
+    if (!res) return;
+    (res.events || []).forEach(function(ev){
+      state.lastEventSeq = Math.max(state.lastEventSeq, ev.seq || 0);
+      if (ev.type === "hint") showHint(ev.data);
+      else if (ev.type === "lock"){ renderLock(ev.data); }
+      /* engine 事件只需触发一次状态刷新，下面统一刷 */
+    });
+    var s = res.status || {};
+    var pill = $("statePill");
+    pill.textContent = s.state_label || "待命";
+    pill.className = "pill " + (s.state || "idle");
+    var total = s.segments || 0;
+    $("progressText").textContent =
+      (total ? "第 " + s.segment + "/" + total + " 层 · " : "") +
+      Math.round(s.percent || 0) + "%" +
+      (s.step_name ? " · " + s.step_name : "") +
+      " · 已打 " + (s.position || 0) + "/" + (s.total || 0) + " 字符";
+    $("progressFill").style.width = Math.max(0, Math.min(100, s.percent || 0)) + "%";
+    var key = JSON.stringify([s.state, s.segment, s.percent, s.position]);
+    if (key !== lastKey){ lastKey = key; highlightActiveStep(s.segment); }
+  });
+}
+
+/* ================= 楼层 ================= */
+function renderStepList(){
+  var ol = $("stepList"); ol.innerHTML = "";
+  state.steps.forEach(function(step, i){
+    var li = document.createElement("li");
+    li.className = (i === state.selected ? "sel " : "") + (i + 1 === (state._seg || 0) ? "active-step" : "");
+    li.innerHTML = '<span class="nm"></span><span class="idx">' + (i + 1) + '</span>';
+    li.querySelector(".nm").textContent = step.name || ("第 " + (i + 1) + " 层");
+    li.title = (step.text || "").slice(0, 120);
+    li.onclick = function(){ flushEditor(); state.selected = i; loadEditor(); renderStepList(); };
+    ol.appendChild(li);
+  });
+  syncSummary();
+}
+function loadEditor(){
+  var step = state.steps[state.selected] || {name:"", text:""};
+  $("stepName").value = step.name || "";
+  $("stepText").value = step.text || "";
+}
+function flushEditor(){
+  var step = state.steps[state.selected];
+  if (!step) return;
+  step.name = $("stepName").value;
+  step.text = $("stepText").value;
+}
+function syncSummary(){
+  $("stepsSummary").textContent = "共 " + state.steps.length + " 层 · 总字数 " +
+    state.steps.reduce(function(sum, s){ return sum + (s.text || "").length; }, 0);
+}
+function highlightActiveStep(seg){
+  state._seg = seg || 0;
+  var items = $("stepList").children;
+  for (var i = 0; i < items.length; i++)
+    items[i].classList.toggle("active-step", i + 1 === (seg || 0));
+}
+var stepsSaveTimer = null;
+function scheduleStepsSave(){
+  clearTimeout(stepsSaveTimer);
+  stepsSaveTimer = setTimeout(function(){
+    call("save_steps", state.steps).then(function(res){
+      if (res && res.ok) stamp("楼层已自动保存 " + new Date().toLocaleTimeString());
+    });
+  }, 1200);
+}
+$("stepName").addEventListener("input", function(){ flushEditor(); scheduleStepsSave(); });
+$("stepText").addEventListener("input", function(){ flushEditor(); scheduleStepsSave(); syncSummary(); });
+$("stepText").addEventListener("keydown", function(e){
+  if (e.key === "Tab"){
+    e.preventDefault();
+    var ta = e.target, pos = ta.selectionStart;
+    ta.value = ta.value.slice(0, pos) + "    " + ta.value.slice(ta.selectionEnd);
+    ta.selectionStart = ta.selectionEnd = pos + 4;
+    flushEditor(); scheduleStepsSave();
+  }
+});
+$("btnAddFloor").onclick = function(){
+  flushEditor();
+  state.steps.splice(state.selected + 1, 0, {name:"第 " + (state.steps.length + 1) + " 层", text:""});
+  state.selected++;
+  renderStepList(); loadEditor(); scheduleStepsSave();
+};
+$("btnDelFloor").onclick = function(){
+  if (!state.steps.length) return;
+  state.steps.splice(state.selected, 1);
+  state.selected = Math.max(0, Math.min(state.selected, state.steps.length - 1));
+  renderStepList(); loadEditor(); scheduleStepsSave();
+};
+$("btnMoveUp").onclick = function(){
+  flushEditor();
+  if (state.selected <= 0) return;
+  var s = state.steps.splice(state.selected - 1, 1)[0];
+  state.steps.splice(state.selected, 0, s);
+  state.selected--;
+  renderStepList(); scheduleStepsSave();
+};
+$("btnMoveDown").onclick = function(){
+  flushEditor();
+  if (state.selected >= state.steps.length - 1) return;
+  var s = state.steps.splice(state.selected + 1, 1)[0];
+  state.steps.splice(state.selected, 0, s);
+  state.selected++;
+  renderStepList(); scheduleStepsSave();
+};
+$("autoEnterChk").onchange = function(){ setField("source.auto_enter", $("autoEnterChk").checked); };
+
+/* ================= 通用字段 ================= */
+var FIELD_DEFS = [
+  {sec:"sec-timing-fields", dotted:"timing.start_delay_ms", kind:"int", label:"开始前等多久（毫秒）", min:0, max:5000, step:50},
+  {sec:"sec-timing-fields", dotted:"timing.char_delay_ms", kind:"int", label:"每个字的间隔（毫秒）", min:1, max:1000, step:5},
+  {sec:"sec-timing-fields", dotted:"timing.char_delay_jitter_pct", kind:"int", label:"间隔抖动（百分点）", min:0, max:100, step:5},
+  {sec:"sec-timing-fields", dotted:"timing.newline_pause_ms", kind:"int", label:"换行后停顿（毫秒）", min:0, max:3000, step:20},
+  {sec:"sec-timing-fields", dotted:"timing.punctuation_pause_ms", kind:"int", label:"标点后停顿（毫秒）", min:0, max:3000, step:20},
+  {sec:"sec-timing-fields", dotted:"timing.space_pause_ms", kind:"int", label:"空格后停顿（毫秒）", min:0, max:3000, step:20},
+  {sec:"sec-timing-fields", dotted:"timing.burst_mode", kind:"bool", label:"快慢交替（更像真人）"},
+  {sec:"sec-timing-fields", dotted:"timing.burst_fast_ms", kind:"int", label:"快时每字（毫秒）", min:1, max:2000, step:5},
+  {sec:"sec-timing-fields", dotted:"timing.burst_slow_ms", kind:"int", label:"慢时每字（毫秒）", min:1, max:2000, step:5},
+
+  {sec:"sec-human-fields", dotted:"human.typo_rate", kind:"float", percent:true, label:"打错字的频率（%）", min:0, max:100, step:0.5},
+  {sec:"sec-human-fields", dotted:"human.transpose_rate", kind:"float", percent:true, label:"相邻两个字打反（%）", min:0, max:100, step:0.1},
+  {sec:"sec-human-fields", dotted:"human.double_char_rate", kind:"float", percent:true, label:"同一个字连击（%）", min:0, max:100, step:0.1},
+  {sec:"sec-human-fields", dotted:"human.late_notice_rate", kind:"float", percent:true, label:"发现错误前多打几个字（%）", min:0, max:100, step:5},
+  {sec:"sec-human-fields", dotted:"human.fix_delay_min_ms", kind:"int", label:"回头改错前愣多久最小（毫秒）", min:0, max:3000, step:20},
+  {sec:"sec-human-fields", dotted:"human.fix_delay_max_ms", kind:"int", label:"回头改错前愣多久最大（毫秒）", min:0, max:3000, step:20},
+
+  {sec:"sec-keys-fields", dotted:"hotkeys.swallow_mode", kind:"combo", label:"↓/↑ 要不要拦下来", tip:"拦下来 = 目标程序收不到这几个键",
+   options:[["target","只在我下面指定的程序里拦（推荐）"],["always","所有程序里都拦"],["off","不拦（哪都能用 ↓/↑）"]]},
+  {sec:"sec-keys-fields", dotted:"hotkeys.target_process", kind:"str", label:"目标程序的进程名（如 pycharm64.exe）", grab:true},
+  {sec:"sec-keys-fields", dotted:"safety.max_chars_per_trigger", kind:"int", label:"按一次最多打多少字（0=不限）", min:0, max:1000000, step:100},
+
+  {sec:"sec-more-fields", dotted:"behavior.close_to_tray", kind:"bool", label:"点 × 时只收进托盘（不退出程序）", tip:"默认不勾：点 × 直接退出程序"},
+  {sec:"sec-more-fields", dotted:"behavior.show_in_taskbar", kind:"bool", label:"在任务栏显示设置窗口"},
+  {sec:"sec-more-fields", dotted:"behavior.sound_on_done", kind:"bool", label:"每层打完提示音"},
+  {sec:"sec-more-fields", dotted:"safety.pause_on_focus_change", kind:"bool", label:"打字时窗口被切走就自动停"},
+  {sec:"sec-more-fields", dotted:"safety.release_modifiers", kind:"bool", label:"开始打字前自动松开 Shift/Ctrl/Alt/Win", tip:"防止手还压着 Ctrl 时按 ↓ 变成快捷键"},
+  {sec:"sec-more-fields", dotted:"behavior.autostart", kind:"bool", label:"开机自动启动"},
+  {sec:"sec-more-fields", dotted:"behavior.input_mode", kind:"combo", label:"打字方式", tip:"自动模式会自动判断大小写：大写字母自动按 Shift",
+   options:[["auto","自动：ASCII 用真实按键（大小写最准）"],["unicode","全部用字符注入（兼容性优先）"]]}
+];
+function secValue(dotted){
+  var parts = dotted.split(".");
+  var secName = {timing:"timing", human:"human", hotkeys:"hotkeys_cfg", behavior:"behavior",
+                 safety:"safety", source:"source", lock_keys:"lock", habits:"habits", ui:"ui"}[parts[0]];
+  var src = boot[secName] || {};
+  return src[parts[1]];
+}
+function setBootValue(dotted, value){
+  /* 自动保存成功后同步 boot 快照，避免后续用旧值（如“保存并应用”）。 */
+  var parts = dotted.split(".");
+  var secName = {timing:"timing", human:"human", hotkeys:"hotkeys_cfg", behavior:"behavior",
+                 safety:"safety", source:"source", lock_keys:"lock", habits:"habits", ui:"ui"}[parts[0]];
+  if (secName && boot[secName]) boot[secName][parts[1]] = value;
+}
+function setField(dotted, value){
+  call("set_field", dotted, value).then(function(res){
+    if (res && res.ok){
+      setBootValue(dotted, value);
+      stamp("已自动保存 " + new Date().toLocaleTimeString());
+    }
+  });
+}
+function renderAllFields(b){
+  boot = b;
+  FIELD_DEFS.forEach(function(def){
+    var host = $(def.sec);
+    if (!host) return;
+    var wrap = document.createElement("div");
+    wrap.className = "field";
+    wrap.id = "fld_" + def.dotted;
+    var raw = secValue(def.dotted);
+    var label = document.createElement("label");
+    label.textContent = def.label;
+    wrap.appendChild(label);
+    var shown;
+    if (def.kind === "bool"){
+      var chk = document.createElement("input");
+      chk.type = "checkbox"; chk.checked = !!raw;
+      chk.style.width = "15px"; chk.style.height = "15px"; chk.style.accentColor = "var(--accent)";
+      chk.onchange = function(){ markSaved(def); setField(def.dotted, chk.checked); };
+      wrap.appendChild(chk);
+    } else if (def.kind === "combo"){
+      var sel = document.createElement("select");
+      def.options.forEach(function(opt){
+        var o = document.createElement("option");
+        o.value = opt[0]; o.textContent = opt[1];
+        sel.appendChild(o);
+      });
+      sel.value = String(raw == null ? def.options[0][0] : raw);
+      sel.onchange = function(){ markSaved(def); setField(def.dotted, sel.value); };
+      wrap.appendChild(sel);
+    } else if (def.kind === "str"){
+      var row = document.createElement("div"); row.className = "ctl";
+      var inp = document.createElement("input");
+      inp.type = "text"; inp.value = raw == null ? "" : String(raw);
+      var t = null;
+      inp.oninput = function(){
+        clearTimeout(t);
+        t = setTimeout(function(){ markSaved(def); setField(def.dotted, inp.value.trim()); }, 600);
+      };
+      row.appendChild(inp);
+      if (def.grab){
+        var gb = document.createElement("button");
+        gb.className = "small"; gb.textContent = "读取当前前台程序"; gb.style.flex = "none";
+        gb.onclick = function(){
+          call("grab_foreground_process").then(function(res){
+            if (res && res.ok){ inp.value = res.process; showToast(res.hint || ""); }
+            else if (res) showToast(res.hint || "");
+          });
+        };
+        row.appendChild(gb);
+      }
+      wrap.appendChild(row);
+    } else {
+      shown = def.percent ? Math.round((raw || 0) * 1000) / 10 : raw;
+      var num = document.createElement("input");
+      num.type = "number"; num.min = def.min; num.max = def.max; num.step = def.step;
+      num.value = shown;
+      var nt = null;
+      num.oninput = function(){
+        clearTimeout(nt);
+        nt = setTimeout(function(){
+          var v = parseFloat(num.value);
+          if (isNaN(v)) return;
+          markSaved(def);
+          setField(def.dotted, def.percent ? v / 100 : v);
+        }, 600);
+      };
+      wrap.appendChild(num);
+    }
+    if (def.tip){
+      var tip = document.createElement("div");
+      tip.className = "tip"; tip.textContent = def.tip;
+      wrap.appendChild(tip);
+    }
+    host.appendChild(wrap);
+  });
+}
+function markSaved(def){
+  var el = $("fld_" + def.dotted);
+  if (!el) return;
+  el.classList.remove("saved-ic"); void el.offsetWidth; el.classList.add("saved-ic");
+}
+function syncFieldValue(dotted, raw){
+  var parts = dotted.split(".");
+  var secName = {timing:"timing", human:"human", hotkeys:"hotkeys_cfg", behavior:"behavior",
+                 safety:"safety", source:"source"}[parts[0]];
+  if (boot[secName]) boot[secName][parts[1]] = raw;
+  var def = FIELD_DEFS.filter(function(d){ return d.dotted === dotted; })[0];
+  if (!def) return;
+  var el = $("fld_" + def.dotted);
+  if (!el) return;
+  var input = el.querySelector("input[type=number]");
+  if (input && def.percent) input.value = Math.round((raw || 0) * 1000) / 10;
+  else if (input) input.value = raw;
+  var chk = el.querySelector("input[type=checkbox]");
+  if (chk && def.kind === "bool") chk.checked = !!raw;
+}
+
+/* ================= 改键 ================= */
+var CODE_MAP = {
+  ArrowDown:"down", ArrowUp:"up", ArrowLeft:"left", ArrowRight:"right",
+  Enter:"enter", NumpadEnter:"enter", Space:"space", Tab:"tab", Backspace:"backspace",
+  Home:"home", End:"end", PageUp:"pageup", PageDown:"pagedown",
+  Insert:"insert", Delete:"delete", CapsLock:"capslock", Escape:"esc",
+  Comma:",", Period:".", Slash:"/", Semicolon:";", Quote:"'",
+  BracketLeft:"[", BracketRight:"]", Backslash:"\\", Minus:"-", Equal:"="
+};
+function codeToName(e){
+  if (e.isComposing || e.keyCode === 229) return null;
+  var c = e.code, m;
+  if ((m = c.match(/^F(\d+)$/)) && +m[1] <= 24) return c.toLowerCase();
+  if ((m = c.match(/^Key([A-Z])$/))) return m[1].toLowerCase();
+  if ((m = c.match(/^Digit([0-9])$/))) return m[1];
+  if (c in CODE_MAP) return CODE_MAP[c];
+  if (/^(Shift|Control|Alt|Meta|ContextMenu)/.test(c)) return null;
+  return "";
+}
+function renderKeys(b){
+  var host = $("keyRows"); host.innerHTML = "";
+  var ACTIONS = [
+    {key:"start", name:"开始 / 继续（↓）"},
+    {key:"stop",  name:"停止（↑）"},
+    {key:"panic", name:"紧急停止（F12）"},
+    {key:"reset", name:"重置进度（从头开始）"}
+  ];
+  ACTIONS.forEach(function(act){
+    var row = document.createElement("div");
+    row.className = "keyrow";
+    row.innerHTML =
+      '<span class="kname"></span>' +
+      '<span class="kval" id="kval_' + act.key + '"></span>' +
+      '<button class="small" id="kcap_' + act.key + '">按下新键</button>' +
+      '<button class="small" id="kclr_' + act.key + '">清除</button>';
+    row.querySelector(".kname").textContent = act.name;
+    row.querySelector("#kval_" + act.key).textContent = b.hotkeys_pretty[act.key] || "（未设置）";
+    host.appendChild(row);
+    row.querySelector("#kcap_" + act.key).onclick = function(){ startCapture(act.key); };
+    row.querySelector("#kclr_" + act.key).onclick = function(){
+      call("clear_hotkey", act.key).then(function(r){
+        if (r && r.ok) refreshKeysFromServer();
+      });
+    };
+  });
+  $("btnResetKeys").onclick = function(){
+    call("reset_hotkeys").then(function(r){
+      if (r && r.ok){ showToast(r.hint); refreshKeysFromServer(); }
+    });
+  };
+  $("hotkeysEnabled").onchange = function(){
+    call("set_hotkeys_enabled", $("hotkeysEnabled").checked).then(function(r){
+      if (r) showToast(r.hint || "");
+    });
+  };
+}
+function applyLiveLine(b){
+  var names = {start:"开始 / 继续", stop:"停止", panic:"紧急停止", reset:"重置进度"};
+  var parts = Object.keys(names).map(function(k){
+    return names[k] + " = " + (b.hotkeys_pretty && b.hotkeys_pretty[k] || "（未设置）");
+  });
+  $("liveLine").textContent = "现在真正生效：" + parts.join("　") +
+    (b.hotkeys_enabled === false ? "　（全局热键已暂停）" : "");
+}
+function refreshKeysFromServer(){
+  call("bootstrap").then(function(b){
+    if (!b) return;
+    boot = b;
+    renderKeys(b); applyLiveLine(b);
+  });
+}
+function startCapture(action){
+  if (state.capturing) cancelCapture();
+  state.capturing = action;
+  var el = $("kval_" + action);
+  el.textContent = "按新键…（Esc 取消）";
+  el.classList.add("capturing");
+  document.addEventListener("keydown", captureHandler, true);
+}
+function captureHandler(e){
+  var action = state.capturing;
+  if (!action) return;
+  e.preventDefault(); e.stopPropagation();
+  if (e.code === "Escape"){ cancelCapture(); return; }
+  var name = codeToName(e);
+  if (name === null) return;
+  cancelCapture();
+  if (name === ""){ showToast("这个键不能绑定（请换一个键）"); refreshKeysFromServer(); return; }
+  call("set_hotkey", action, name).then(function(res){
+    if (res && res.ok){ showToast(res.hint || ""); }
+    refreshKeysFromServer();
+  });
+}
+function cancelCapture(){
+  state.capturing = null;
+  document.removeEventListener("keydown", captureHandler, true);
+  refreshKeysFromServer();
+}
+
+/* ================= 演示模式（锁键） ================= */
+function renderLock(locked){
+  locked = !!locked;
+  boot.key_locked = locked;    /* Esc 2 秒解锁的计时器要靠它判断当前是否已锁 */
+  $("lockCheck").checked = locked;
+  $("lockState").textContent = locked ? "已开启：按住 Esc 2 秒解锁" : "";
+}
+$("lockCheck").onchange = function(){
+  call("toggle_key_lock", $("lockCheck").checked).then(function(r){ if (r) showToast(r.hint || ""); });
+};
+/* 按住 Esc 2 秒解锁 */
+document.addEventListener("keydown", function(e){
+  if (e.code !== "Escape" || state.capturing) return;
+  if (e.repeat) return;
+  if (state.lockHoldStart) return;
+  state.lockHoldStart = Date.now();
+  state.lockTimer = setTimeout(function(){
+    state.lockHoldStart = 0;
+    if (boot.key_locked) call("toggle_key_lock", false).then(function(){ showToast("字母键已恢复"); });
+  }, 2000);
+}, true);
+document.addEventListener("keyup", function(e){
+  if (e.code !== "Escape") return;
+  if (state.lockTimer){ clearTimeout(state.lockTimer); state.lockTimer = null; }
+  state.lockHoldStart = 0;
+}, true);
+
+/* ================= 打字习惯校准 ================= */
+function renderHabitsStatus(b){
+  var h = b.habits || {};
+  var el = $("habitsStatus");
+  if (h.calibrated_at){
+    el.textContent = "已校准 " + h.calibrated_at + " · 中位间隔 " + Math.round(h.median_interval_ms || 0) +
+      " ms · 约 " + Math.round(h.chars_per_minute || 0) + " 字/分 · 抖动 " + Math.round(h.jitter_pct || 0) + "%";
+  } else {
+    el.textContent = "还没校准：点右边按钮，照示例正常打一遍，就会把你的真实速度自动套用进来";
+  }
+}
+function jsClassifyKey(e){
+  if (e.key === "Backspace") return "backspace";
+  if (e.key === "Enter") return "enter";
+  if (e.key === " ") return "space";
+  if (e.key.length === 1 && /[,.;:!?，。；：！？]/.test(e.key)) return "punct";
+  if (e.key.length === 1 && e.key.charCodeAt(0) >= 32) return "char";
+  return "";
+}
+var habitLive = {chars:0, valid:0, last:0};
+function openHabitsModal(preserve){
+  if (!preserve){
+    state.events = [];
+    habitLive = {chars:0, valid:0, last:0};
+  }
+  modalOpen(
+    '<h3>采集我的打字习惯</h3>' +
+    '<div class="muted">照下面这段示例，用你平时的方式正常打一遍（打错、退格都没关系）。<br>' +
+    '打 40 个字以上就能算出习惯；打到 80 个字左右更准。</div>' +
+    '<div class="sample" id="habitSample"></div>' +
+    '<div class="muted">开始在这里打（真的按键才会被记录）：</div>' +
+    '<textarea id="habitInput" spellcheck="false" placeholder="在这里照着示例打字…"></textarea>' +
+    '<div class="muted" id="habitLive" style="margin-top:8px">已录入 0 字 · 有效间隔 0 个</div>' +
+    '<div class="pbar"><div id="habitProgress"></div></div>' +
+    '<div class="bar">' +
+    '<button id="habitReset">重新开始</button><span class="grow"></span>' +
+    '<button id="habitCancel">取消</button>' +
+    '<button id="habitFinish" class="primary">完成并套用</button>' +
+    '</div>' +
+    '<div class="muted" style="margin-top:8px">只记录按键之间的间隔，不会保存你打的内容。</div>'
+  );
+  $("habitSample").textContent = boot.habits_sample_text || "";
+  var input = $("habitInput");
+  input.focus();
+  if (preserve && habitLive.chars){
+    $("habitLive").textContent = "已录入 " + habitLive.chars + " 字 · 有效间隔 " + habitLive.valid + " 个（可继续补充）";
+    var limit = Math.max(1, (boot.habits_sample_text || "").length);
+    $("habitProgress").style.width = Math.min(100, habitLive.chars / limit * 100) + "%";
+  }
+  input.addEventListener("keydown", function(e){
+    if (e.ctrlKey || e.altKey || e.metaKey) return;
+    if (e.isComposing) return;
+    var kind = jsClassifyKey(e);
+    if (!kind) return;
+    var t = e.timeStamp;
+    state.events.push({t:t, kind:kind});
+    if (habitLive.last && t - habitLive.last >= 10 && t - habitLive.last <= 3000) habitLive.valid++;
+    if (kind !== "backspace" && kind !== "enter") habitLive.chars++;
+    habitLive.last = t;
+    var limit = Math.max(1, (boot.habits_sample_text || "").length);
+    $("habitLive").textContent = "已录入 " + habitLive.chars + " 字 · 有效间隔 " + habitLive.valid + " 个";
+    $("habitProgress").style.width = Math.min(100, habitLive.chars / limit * 100) + "%";
+  });
+  $("habitReset").onclick = function(){
+    state.events = []; habitLive = {chars:0, valid:0, last:0};
+    input.value = ""; input.focus();
+    $("habitLive").textContent = "已录入 0 字 · 有效间隔 0 个";
+    $("habitProgress").style.width = "0%";
+  };
+  $("habitCancel").onclick = modalClose;
+  $("habitFinish").onclick = function(){
+    call("habits_analyze", state.events).then(function(res){
+      if (!res) return;
+      if (!res.ok){ showToast(res.hint || "样本还不够"); return; }
+      renderHabitConfirm(res);
+    });
+  };
+}
+function renderHabitConfirm(res){
+  var rows = res.compare.map(function(item){
+    return "<tr><td>" + item.label + "</td><td>" + item.current +
+           '</td><td class="arrow">→</td><td><b>' + item.suggested + "</b></td></tr>";
+  }).join("");
+  modalOpen(
+    "<h3>套用我的打字习惯</h3>" +
+    '<div class="muted">本次采集：' + res.summary + "</div>" +
+    '<table><tr><th>参数</th><th>当前值</th><th></th><th>建议值</th></tr>' + rows + "</table>" +
+    '<div class="muted">点「确认套用」立即生效并保存；点「返回」继续修改。</div>' +
+    '<div class="bar">' +
+    '<button id="habitBack">返回修改</button><span class="grow"></span>' +
+    '<button id="habitApply" class="primary">确认套用</button>' +
+    "</div>"
+  );
+  $("habitBack").onclick = function(){
+    openHabitsModal(true);   /* 保留已采集的事件，可继续补充 */
+  };
+  $("habitApply").onclick = function(){
+    call("habits_apply", res.profile).then(function(r){
+      if (r && r.ok){
+        modalClose();
+        call("bootstrap").then(function(b){
+          if (!b) return;
+          boot = b;
+          renderAllFieldsRefresh(b); renderHabitsStatus(b);
+        });
+        showToast(r.hint || "已套用");
+      } else if (r) showToast(r.hint || "");
+    });
+  };
+}
+function renderAllFieldsRefresh(b){
+  FIELD_DEFS.forEach(function(def){
+    var raw = secValue(def.dotted);
+    if (def.kind === "bool") syncFieldValue(def.dotted, raw);
+    else syncFieldValue(def.dotted, def.percent ? raw : raw);
+  });
+  /* combo/str 字段不自动刷新（用户正在编辑的内容不能被覆盖） */
+}
+function syncAllFieldControls(b){
+  /* “恢复默认设置”后连 combo/str 控件也要一起更新，否则界面和 config 对不上。 */
+  FIELD_DEFS.forEach(function(def){
+    var el = $("fld_" + def.dotted);
+    if (!el) return;
+    var raw = secValue(def.dotted);
+    if (def.kind === "bool"){
+      var c = el.querySelector("input[type=checkbox]");
+      if (c) c.checked = !!raw;
+    } else if (def.kind === "combo"){
+      var s = el.querySelector("select");
+      if (s) s.value = String(raw == null ? def.options[0][0] : raw);
+    } else if (def.kind === "str"){
+      var t = el.querySelector("input[type=text]");
+      if (t) t.value = raw == null ? "" : String(raw);
+    } else {
+      var n = el.querySelector("input[type=number]");
+      if (n) n.value = def.percent ? Math.round((raw || 0) * 1000) / 10 : raw;
+    }
+  });
+}
+$("btnHabitsOpen").onclick = openHabitsModal;
+$("btnHabitsClear").onclick = function(){
+  confirmModal("清除校准记录",
+    "会清掉这次校准记录，重新回到「还没校准」。\n已经套用到速度/拟人参数上的值不会自动还原（可在 ② ③ 页手动改）。\n\n确定清除吗？",
+    function(){
+      call("habits_clear").then(function(r){
+        if (r && r.ok){ showToast(r.hint); call("bootstrap").then(function(b){ if (b){ boot = b; renderHabitsStatus(b); } }); }
+      });
+    });
+};
+
+/* ================= 弹窗系统 ================= */
+function modalOpen(html){
+  $("modalBox").innerHTML = html;
+  $("overlay").classList.remove("hidden");
+}
+function modalClose(){
+  $("overlay").classList.add("hidden");
+  $("modalBox").innerHTML = "";
+}
+function confirmModal(title, text, onOk, okText){
+  modalOpen(
+    "<h3>" + title + "</h3>" +
+    '<div class="muted muted-pre">' + text + "</div>" +
+    '<div class="bar"><span class="grow"></span>' +
+    '<button id="cCancel">取消</button>' +
+    '<button id="cOk" class="primary">' + (okText || "确定") + "</button></div>"
+  );
+  $("cCancel").onclick = modalClose;
+  $("cOk").onclick = function(){ modalClose(); onOk(); };
+}
+$("overlay").addEventListener("mousedown", function(e){
+  if (e.target === $("overlay") && !$("habitInput")) modalClose();
+});
+
+/* ================= 预览 / 干跑 ================= */
+$("btnDryRun").onclick = function(){
+  call("dry_run_preview").then(function(res){
+    if (!res) return;
+    modalOpen("<h3>干跑预览（不会真的按键）</h3>" +
+      '<div class="pre">' + (res.lines || []).join("\n") + "</div>" +
+      '<div class="bar"><span class="grow"></span><button id="drClose" class="primary">关闭</button></div>');
+    $("drClose").onclick = modalClose;
+  });
+};
+var demoTimer = null;
+$("btnPreviewDemo").onclick = function(){
+  call("next_segment_preview").then(function(res){
+    if (!res) return;
+    if (!res.ok){ showToast(res.hint || "没有下一层了"); return; }
+    modalOpen(
+      "<h3>打字效果预览（不会真的按键）</h3>" +
+      '<div class="muted">正在演示：' + res.name + "</div>" +
+      '<div class="pre" id="demoView" style="min-height:180px"></div>' +
+      '<div class="bar"><span class="grow"></span><button id="demoClose" class="primary">关闭</button></div>'
+    );
+    $("demoClose").onclick = function(){ if (demoTimer) clearInterval(demoTimer); modalClose(); };
+    var text = res.text || "", i = 0;
+    var view = $("demoView");
+    demoTimer = setInterval(function(){
+      if (i >= text.length){ clearInterval(demoTimer); demoTimer = null; return; }
+      view.textContent += text[i]; i++;
+    }, 35);
+  });
+};
+
+/* ================= 底部动作 ================= */
+function fieldValueFromDom(def){
+  var el = $("fld_" + def.dotted);
+  if (!el) return undefined;
+  if (def.kind === "bool"){
+    var c = el.querySelector("input[type=checkbox]");
+    return c ? c.checked : undefined;
+  }
+  if (def.kind === "combo"){
+    var s = el.querySelector("select");
+    return s ? s.value : undefined;
+  }
+  if (def.kind === "str"){
+    var t = el.querySelector("input[type=text]");
+    return t ? t.value.trim() : undefined;
+  }
+  var n = el.querySelector("input[type=number]");
+  if (!n) return undefined;
+  var v = parseFloat(n.value);
+  if (isNaN(v)) return undefined;
+  return def.percent ? v / 100 : v;
+}
+$("btnSaveApply").onclick = function(){
+  flushEditor();
+  clearTimeout(stepsSaveTimer); stepsSaveTimer = null;
+  var fields = {};
+  FIELD_DEFS.forEach(function(def){
+    var v = fieldValueFromDom(def);   /* 用界面上当前显示的值，不能用旧 boot 快照 */
+    if (v !== undefined) fields[def.dotted] = v;
+  });
+  fields["source.auto_enter"] = $("autoEnterChk").checked;
+  call("save_steps", state.steps).then(function(sr){
+    if (!sr || !sr.ok){ if (sr) showToast(sr.hint || "楼层保存失败"); return; }
+    call("save_all", fields).then(function(res){
+      if (res && res.ok){ showToast(res.hint); refreshKeysFromServer(); }
+      else if (res) showToast(res.hint || "");
+    });
+  });
+};
+$("btnTestType").onclick = function(){ call("start_typing"); };
+$("btnHideTray").onclick = function(){
+  call("hide_window_cmd").then(function(r){ if (r && r.ok) showToast(r.hint || "已收进托盘"); });
+};
+$("btnQuit").onclick = function(){
+  confirmModal("退出程序", "退出后热键随之失效，重新双击「打字助手」即可再次启动。确定退出吗？", function(){
+    call("quit_app_cmd");
+  });
+};
+$("btnResetProgress").onclick = function(){ call("reset_progress_cmd").then(function(r){ if (r) showToast(r.hint); }); };
+$("btnOpenDir").onclick = function(){ call("open_config_dir"); };
+$("btnReloadScript").onclick = function(){ call("reload_script").then(function(r){ if (r) showToast(r.hint); }); };
+$("btnRestoreDefaults").onclick = function(){
+  confirmModal("恢复默认设置", "会把所有设置恢复成默认值（包括楼层内容）。确定吗？", function(){
+    call("restore_defaults").then(function(res){
+      if (res && res.ok) call("bootstrap").then(function(b){
+        if (!b) return;
+        boot = b;
+        state.steps = b.steps || []; state.selected = 0;
+        renderStepList(); loadEditor();
+        syncAllFieldControls(b); renderKeys(b); renderHabitsStatus(b); renderLock(b.key_locked);
+        $("autoEnterChk").checked = !!(b.source && b.source.auto_enter);
+        $("hotkeysEnabled").checked = !!b.hotkeys_enabled;
+        applyTheme(b.ui && b.ui.theme === "dark" ? "dark" : "light");
+        applyWallpaper(b.wallpaper);
+        applyLiveLine(b);
+        lastKey = ""; refreshStatus();
+        showToast(res.hint);
+        return;
+      });
+      else if (res) showToast(res.hint || "");
+    });
+  });
+};
+$("btnSaveDemo").onclick = function(){
+  flushEditor();
+  clearTimeout(stepsSaveTimer); stepsSaveTimer = null;
+  call("save_steps", state.steps).then(function(sr){
+    if (!sr || !sr.ok){ if (sr) showToast(sr.hint || "楼层保存失败"); return; }
+    call("save_demo").then(function(r){
+      if (r && r.ok) showToast("演示已保存（" + r.count + " 层）");
+      else if (r && r.hint) showToast(r.hint);
+    });
+  });
+};
+$("btnLoadDemo").onclick = function(){
+  confirmModal("载入本地演示",
+    "载入会替换当前 " + state.steps.length + " 层楼层内容（速度/拟人设置不变）。确定吗？", function(){
+    clearTimeout(stepsSaveTimer); stepsSaveTimer = null;
+    call("load_demo").then(function(r){
+      if (r && r.ok){
+        state.steps = r.steps; state.selected = 0;
+        renderStepList(); loadEditor();
+        showToast("已载入 " + r.steps.length + " 个楼层");
+      } else if (r && r.hint) showToast(r.hint || "");
+    });
+  });
+};
+$("btnImportFile").onclick = function(){
+  call("import_steps_file").then(function(r){
+    if (r && r.ok){
+      state.steps = r.steps; state.selected = Math.max(0, state.steps.length - r.added);
+      renderStepList(); loadEditor();
+      showToast("已从文件导入 " + r.added + " 层");
+    }
+  });
+};
+
+/* ================= 主题切换（浅色 / 深色，选择自动保存） ================= */
+function applyTheme(theme){
+  document.documentElement.setAttribute("data-theme", theme === "dark" ? "dark" : "light");
+  var btn = $("btnTheme");
+  if (btn) btn.textContent = theme === "dark" ? "☀️" : "🌙";
+}
+$("btnTheme").onclick = function(){
+  var next = (document.documentElement.getAttribute("data-theme") === "dark") ? "light" : "dark";
+  applyTheme(next);
+  setField("ui.theme", next);
+};
+
+/* ================= 自定义背景（图片/GIF/视频）+ 毛玻璃 ================= */
+function wpParams(){
+  var ui = boot.ui || {};
+  return {
+    mode: ui.wallpaper_mode === "contain" || ui.wallpaper_mode === "scroll" ? ui.wallpaper_mode : "cover",
+    px: ui.wallpaper_pos_x != null ? ui.wallpaper_pos_x : 50,
+    py: ui.wallpaper_pos_y != null ? ui.wallpaper_pos_y : 50,
+    blur: ui.wallpaper_blur != null ? ui.wallpaper_blur : 14,
+    dim: ui.wallpaper_dim != null ? ui.wallpaper_dim : 0.35
+  };
+}
+function applyWallpaper(wp){
+  var layer = $("wallpaperLayer");
+  document.body.classList.toggle("has-wallpaper", !!wp);
+  if (!wp){
+    layer.innerHTML = "";
+    $("wallpaperState").textContent = "未设置背景";
+    document.body.style.minHeight = "";
+    document.body.classList.remove("wp-scrollmode");
+    return;
+  }
+  var p = wpParams();
+  document.documentElement.style.setProperty("--glass-blur", p.blur + "px");
+  document.documentElement.style.setProperty("--glass-dim", p.dim);
+  $("blurVal").textContent = p.blur;
+  $("wallpaperBlur").value = p.blur;
+  $("dimVal").textContent = Math.round(p.dim * 100);
+  $("wallpaperDim").value = Math.round(p.dim * 100);
+  $("wallpaperState").textContent =
+    wp.type === "video" ? "视频背景已生效（自动循环）" :
+    wp.type === "gif" ? "GIF 背景已生效" :
+    p.mode === "scroll" ? "长图背景已生效（界面随图片滚动）" : "图片背景已生效";
+  var scrollMode = p.mode === "scroll" && wp.type !== "video";
+  document.body.classList.toggle("wp-scrollmode", scrollMode);
+  var dimHtml = '<div id="wallpaperDim"></div>';
+  var media;
+  if (wp.type === "video"){
+    media = '<video src="' + wp.url + '?t=' + Date.now() + '" autoplay loop muted playsinline></video>';
+    document.body.style.minHeight = "";
+  } else {
+    var fitStyle = p.mode === "cover" ? ' style="object-position:' + p.px + '% ' + p.py + '%;"' : "";
+    media = '<img src="' + wp.url + '?t=' + Date.now() + '"' + fitStyle + ' alt="">';
+    if (scrollMode){
+      media = '<img src="' + wp.url + '?t=' + Date.now() + '" alt="">';
+    }
+  }
+  layer.innerHTML = media + dimHtml;
+  if (scrollMode){
+    var im = layer.querySelector("img");
+    var sizeBody = function(){
+      var h = Math.round(window.innerWidth * (im.naturalHeight / im.naturalWidth));
+      document.body.style.minHeight = Math.max(window.innerHeight, h) + "px";
+    };
+    if (im.complete && im.naturalWidth){ sizeBody(); }
+    else { im.onload = sizeBody; }
+  } else {
+    document.body.style.minHeight = "";
+  }
+}
+$("btnSetWallpaper").onclick = function(){
+  call("prepare_wallpaper").then(function(r){
+    if (r && r.ok){ openWallpaperPreview(r.preview); }
+    else if (r && r.hint){ showToast(r.hint); }
+  });
+};
+$("btnClearWallpaper").onclick = function(){
+  call("clear_wallpaper").then(function(r){
+    if (r && r.ok){ applyWallpaper(null); showToast(r.hint || "已清除背景"); }
+  });
+};
+$("wallpaperBlur").addEventListener("input", function(){
+  var v = parseFloat(this.value);
+  $("blurVal").textContent = v;
+  document.documentElement.style.setProperty("--glass-blur", v + "px");
+  boot.ui.wallpaper_blur = v;
+  clearTimeout(this._t);
+  this._t = setTimeout(function(){ setField("ui.wallpaper_blur", v); }, 500);
+});
+$("wallpaperDim").addEventListener("input", function(){
+  var v = parseFloat(this.value) / 100;
+  $("dimVal").textContent = Math.round(v * 100);
+  document.documentElement.style.setProperty("--glass-dim", v);
+  boot.ui.wallpaper_dim = v;
+  clearTimeout(this._t);
+  this._t = setTimeout(function(){ setField("ui.wallpaper_dim", v); }, 500);
+});
+
+/* ---------- 背景预览弹窗：先看真实效果，确认才应用 ---------- */
+function openWallpaperPreview(preview){
+  var p = wpParams();
+  var mode = preview.type === "video" ? "cover" : p.mode;
+  var isScroll = mode === "scroll" && preview.type !== "video";
+  modalOpen(
+    "<h3>背景预览</h3>" +
+    '<div class="muted">下面是应用后的真实效果示意（含毛玻璃与文字）。满意再点「应用」，点「取消」不会改变现有背景。' +
+    (preview.size_mb ? "文件 " + preview.size_mb + " MB。" : "") + "</div>" +
+    '<div class="wp-preview' + (isScroll ? " wp-scrollable" : "") + '" id="wpPreviewBox">' +
+    '<div id="wpPreviewBg" style="position:absolute;inset:0;"></div>' +
+    '<div class="wp-dim" id="wpPreviewDim"></div>' +
+    '<div class="wp-preview-card"><div class="t">毛玻璃卡片示意</div>' +
+    '<div class="d">你的界面会变成这样——文字依然清晰可读。</div></div></div>' +
+    '<div class="wp-mode-row" id="wpModeRow">' +
+    '<button class="small" data-mode="cover">铺满（可调取景）</button>' +
+    '<button class="small" data-mode="contain">适应窗口</button>' +
+    (preview.type !== "video" ? '<button class="small" data-mode="scroll">长图滚动</button>' : "") +
+    "</div>" +
+    '<div class="fields" id="wpPosFields">' +
+    '<div class="field"><label>水平取景（<span id="pxVal">' + p.px + '</span>%）</label>' +
+    '<input type="range" id="wpPx" min="0" max="100" step="5" value="' + p.px + '"></div>' +
+    '<div class="field"><label>垂直取景（<span id="pyVal">' + p.py + '</span>%）</label>' +
+    '<input type="range" id="wpPy" min="0" max="100" step="5" value="' + p.py + '"></div></div>' +
+    '<div class="fields">' +
+    '<div class="field"><label>毛玻璃模糊度（<span id="pBlurVal">' + p.blur + '</span> px）</label>' +
+    '<input type="range" id="wpBlur" min="0" max="30" step="1" value="' + p.blur + '"></div>' +
+    '<div class="field"><label>背景遮暗（<span id="pDimVal">' + Math.round(p.dim * 100) + '</span>%）</label>' +
+    '<input type="range" id="wpDim" min="0" max="80" step="5" value="' + Math.round(p.dim * 100) + '"></div></div>' +
+    '<div class="bar"><button id="wpCancel">取消</button><span class="grow"></span>' +
+    '<button id="wpApply" class="primary">✓ 应用这个背景</button></div>'
+  );
+  var mediaHtml = preview.type === "video"
+    ? '<video src="' + preview.url + '?t=' + Date.now() + '" autoplay loop muted playsinline style="position:absolute;inset:0;width:100%;height:100%;object-fit:cover;"></video>'
+    : '<img src="' + preview.url + '?t=' + Date.now() + '" style="position:absolute;inset:0;width:100%;height:100%;">';
+  $("wpPreviewBg").innerHTML = mediaHtml;
+  var box = $("wpPreviewBox");
+  function refreshPreview(){
+    var fitStyle = mode === "cover"
+      ? "object-fit:cover;object-position:" + p.px + "% " + p.py + "%;"
+      : (mode === "contain" ? "object-fit:contain;object-position:center;" : "");
+    isScroll = mode === "scroll" && preview.type !== "video";
+    box.classList.toggle("wp-scrollable", isScroll);
+    if (preview.type === "video"){
+      var v = box.querySelector("video");
+      if (v){ v.style.objectFit = mode === "contain" ? "contain" : "cover"; }
+    } else {
+      var im = box.querySelector("img");
+      if (im){
+        im.style.objectFit = isScroll ? "fill" : (mode === "contain" ? "contain" : "cover");
+        im.style.objectPosition = p.px + "% " + p.py + "%";
+        im.style.height = isScroll ? "auto" : "100%";
+        im.style.position = isScroll ? "static" : "absolute";
+        im.style.inset = isScroll ? "auto" : "0";
+        im.style.width = "100%";
+      }
+    }
+    $("wpPreviewDim").style.opacity = p.dim;
+    var card = box.querySelector(".wp-preview-card");
+    card.style.backdropFilter = "blur(" + p.blur + "px) saturate(1.3)";
+    document.documentElement.style.setProperty("--glass-blur", p.blur + "px");
+    Array.prototype.forEach.call($("wpModeRow").children, function(btn){
+      btn.classList.toggle("active", btn.getAttribute("data-mode") === mode);
+    });
+    $("wpPosFields").style.display = (mode === "cover" && preview.type !== "video") ? "" : "none";
+  }
+  Array.prototype.forEach.call($("wpModeRow").children, function(btn){
+    btn.onclick = function(){ mode = btn.getAttribute("data-mode"); p.mode = mode; refreshPreview(); };
+  });
+  $("wpPx").addEventListener("input", function(){
+    p.px = parseFloat(this.value); $("pxVal").textContent = p.px; refreshPreview();
+  });
+  $("wpPy").addEventListener("input", function(){
+    p.py = parseFloat(this.value); $("pyVal").textContent = p.py; refreshPreview();
+  });
+  $("wpBlur").addEventListener("input", function(){
+    p.blur = parseFloat(this.value); $("pBlurVal").textContent = p.blur; refreshPreview();
+  });
+  $("wpDim").addEventListener("input", function(){
+    p.dim = parseFloat(this.value) / 100;
+    $("pDimVal").textContent = Math.round(p.dim * 100);
+    refreshPreview();
+  });
+  refreshPreview();
+  $("wpCancel").onclick = function(){
+    call("discard_preview");
+    modalClose();
+  };
+  $("wpApply").onclick = function(){
+    call("save_all", {"ui.wallpaper_mode": mode, "ui.wallpaper_pos_x": p.px,
+                      "ui.wallpaper_pos_y": p.py,
+                      "ui.wallpaper_blur": p.blur, "ui.wallpaper_dim": p.dim}).then(function(r1){
+      call("commit_wallpaper").then(function(r2){
+        if (r2 && r2.ok){
+          boot.ui.wallpaper_mode = mode;
+          boot.ui.wallpaper_pos_x = p.px;
+          boot.ui.wallpaper_pos_y = p.py;
+          boot.ui.wallpaper_blur = p.blur;
+          boot.ui.wallpaper_dim = p.dim;
+          applyWallpaper(r2.wallpaper);
+          modalClose();
+          showToast(r2.hint || "背景已应用");
+        } else if (r2){ showToast(r2.hint || "应用失败"); }
+      });
+    });
+  };
+}
+
+/* ================= 导航：高亮当前视口中占主导的分区 ================= */
+(function(){
+  var links = Array.prototype.slice.call($("secNav").querySelectorAll("a"));
+  var sections = links.map(function(a){ return $(a.getAttribute("data-target")); });
+  var HEAD_H = 140;                       /* 固定头部高度（状态栏+提示+导航） */
+  var ticking = false;
+  function update(){
+    ticking = false;
+    var vh = window.innerHeight || 800;
+    var best = 0, bestArea = -1;
+    for (var i = 0; i < sections.length; i++){
+      var sec = sections[i];
+      if (!sec) continue;
+      var r = sec.getBoundingClientRect();
+      /* 该分区与"头部以下可视区域"的交集高度 */
+      var visible = Math.min(r.bottom, vh) - Math.max(r.top, HEAD_H);
+      if (visible > bestArea){ bestArea = visible; best = i; }
+    }
+    links.forEach(function(a, i){ a.classList.toggle("active", i === best); });
+  }
+  function schedule(){ if (!ticking){ ticking = true; setTimeout(update, 80); } }
+  window.addEventListener("scroll", schedule, {passive:true});
+  window.addEventListener("resize", schedule, {passive:true});
+  setInterval(update, 500);              /* 兜底：无论 scroll 事件是否触发，高亮都不会卡死 */
+  update();
+})();
+</script>
+</body>
+</html>

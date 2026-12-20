@@ -26,5 +26,6 @@ logs/
 .idea/
 .vscode/
 .trae/
+.screenshots/
 Thumbs.db
 desktop.ini

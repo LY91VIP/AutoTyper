@@ -16,7 +16,7 @@ DIST = os.path.join(ROOT, "打包输出")
 WORK = os.path.join(ROOT, ".build-tmp")
 STAGE = os.path.join(ROOT, ".build-stage")
 DATA_DIRS = ("scripts", "assets", "selfcheck")
-ROOT_FILES = ("启动打字助手.vbs", "打开设置.vbs", "运行自测.bat", "使用说明.txt")
+ROOT_FILES = ("启动打字助手.vbs", "打开设置.vbs", "运行自测.bat", "使用说明.txt", "更新日志.md")
 SKIP_DIRS = {"__pycache__", ".pytest_cache", ".mypy_cache"}
 SKIP_SUFFIXES = (".pyc", ".pyo")
 
@@ -76,6 +76,25 @@ def main() -> int:
         "--distpath", DIST,
         "--workpath", WORK,
         "--specpath", WORK,
+        # HTML 界面（pywebview + WebView2 + pythonnet）。
+        # 只精准收集 webview 的数据/二进制与实际使用的后端；
+        # 不能用 --collect-all webview，否则会把 Qt 后端连带整个 PyQt5（约 260MB）打进去。
+        "--collect-data", "webview",
+        "--collect-binaries", "webview",
+        "--collect-all", "pythonnet",
+        "--collect-all", "clr_loader",
+        "--hidden-import", "webview.platforms.edgechromium",
+        "--hidden-import", "webview.platforms.winforms",
+        "--exclude-module", "PyQt5",
+        "--exclude-module", "PyQt6",
+        "--exclude-module", "PySide2",
+        "--exclude-module", "PySide6",
+        "--exclude-module", "qtpy",
+        "--exclude-module", "webview.platforms.qt",
+        "--exclude-module", "webview.platforms.gtk",
+        "--exclude-module", "webview.platforms.cocoa",
+        "--exclude-module", "webview.platforms.android",
+        "--add-data", os.path.join(ROOT, "autotyper", "webui") + ";autotyper/webui",
         "--add-data", os.path.join(STAGE, "scripts") + ";scripts",
         "--add-data", os.path.join(STAGE, "assets") + ";assets",
         "--add-data", os.path.join(STAGE, "selfcheck") + ";selfcheck",
@@ -91,7 +110,7 @@ def main() -> int:
     if result.returncode != 0:
         print("打包失败，退出码：%s" % result.returncode)
         return result.returncode
-    target = os.path.join(DIST, "打字助手_打包版")
+    target = os.path.join(DIST, "打字助手_HTML版")
     os.makedirs(target, exist_ok=True)
     inner = os.path.join(DIST, "打字助手")
     if os.path.isdir(inner):

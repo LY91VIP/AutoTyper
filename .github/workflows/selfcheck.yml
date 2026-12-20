@@ -24,3 +24,9 @@ jobs:
           PYTHONUTF8: "1"
           PYTHONIOENCODING: utf-8
         run: python AutoTyper.pyw --selftest
+
+      - name: 运行 WebUI 后端离线检查
+        env:
+          PYTHONUTF8: "1"
+          PYTHONIOENCODING: utf-8
+        run: python tools/webui_offline_check.py

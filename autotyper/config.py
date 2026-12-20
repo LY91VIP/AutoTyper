@@ -95,8 +95,10 @@ DEFAULTS: Dict[str, Any] = {
         "hold_unlock_seconds": 2.0,
     },
     "app_profiles": {},
-    # 界面上的小偏好（比如楼层框拉多大）
-    "ui": {"paned_ratio": 0.42},
+    # 界面上的小偏好（楼层框比例、浅色/深色主题、背景图/GIF/视频与毛玻璃参数）
+    "ui": {"paned_ratio": 0.42, "theme": "light",
+           "wallpaper": "", "wallpaper_blur": 14, "wallpaper_dim": 0.35,
+           "wallpaper_mode": "cover", "wallpaper_pos_x": 50, "wallpaper_pos_y": 50},
     # ③ 页“我的打字习惯”最近一次校准结果（由界面写入，供状态行显示/回填）
     "habits": {
         "calibrated_at": "",

@@ -5,7 +5,7 @@
 **一层一层、像真人一样把文字打出来的 Windows 桌面工具**
 
 <p>
-  <img alt="version" src="https://img.shields.io/badge/version-1.1.3-2563eb">
+  <img alt="version" src="https://img.shields.io/badge/version-1.2.0-2563eb">
   <img alt="python" src="https://img.shields.io/badge/Python-3.10%2B-3776ab?logo=python&logoColor=white">
   <img alt="platform" src="https://img.shields.io/badge/Windows-10%20%2F%2011-0078d4?logo=windows&logoColor=white">
   <img alt="license" src="https://img.shields.io/badge/license-MIT-22c55e">
@@ -39,7 +39,7 @@
 
 同时它又是一个正经的桌面程序：全局热键、托盘待命、设置界面自动保存、焦点切换自动暂停、一键紧急停止。
 
-> 整个项目**只用 Python 标准库 + Windows 系统 API**，没有第三方运行时依赖；界面用 tkinter/ttk，键盘注入用 `SendInput`，全局热键用低级键盘钩子（`WH_KEYBOARD_LL`），托盘用 `Shell_NotifyIconW`，全部通过 `ctypes` 直接调用。
+> v1.2.0 起设置界面换成 **HTML + 原生窗口内嵌 Edge WebView2**（pywebview / pythonnet）；核心逻辑仍然是纯 Python 标准库 + Windows API：键盘注入用 `SendInput`，全局热键用低级键盘钩子（`WH_KEYBOARD_LL`），托盘用 `Shell_NotifyIconW`，全部通过 `ctypes` 直接调用。
 
 <a id="features"></a>
 
@@ -76,10 +76,16 @@
 - 单实例运行，不会重复启动。
 
 ### 🖥️ 桌面体验
-- 设置界面（tkinter/ttk）：楼层编辑、速度/拟人度、改键、更多选项，**改完自动保存**；
+- 设置界面（HTML + WebView2 原生窗口）：楼层编辑、速度/拟人度、改键、更多选项，**改完自动保存**；
 - 系统托盘：可以后台待命，右键菜单常用操作；
 - 启动时可隐藏在托盘，不弹黑窗口（`.vbs` 静默启动）；
 - 绿色便携：所有文件都在程序目录，整个文件夹复制就能搬走；程序目录不可写时自动回退到 `%LOCALAPPDATA%\AutoTyperStandalone`。
+
+### 🖼 HTML 界面（v1.2.0 新增）
+- 五个分区（① 打什么 ② 多快 ③ 像不像真人 ④ 控制按键 ⑤ 更多）全部保留，改完自动保存；
+- 顶栏一键切换浅色 / 深色主题；
+- ⑤ → 界面外观 → 「设置背景」：支持 png/jpg/webp/bmp/gif 图片与 mp4/webm 视频；先预览再应用，可调毛玻璃模糊度、背景遮暗、铺满取景 / 适应窗口 / 长图滚动；
+- 只在本机 `127.0.0.1` 起临时素材服务，仅服务你选中的背景文件，不联网。
 
 ### 🔤 输入方式
 - **自动模式**：ASCII 字符用真实按键注入（自动处理 Shift 大小写、自动判断 CapsLock 状态，`Y` 不会变成 `y`）；中文等非 ASCII 字符自动改用 Unicode 字符注入；
@@ -93,11 +99,20 @@
 ```
 
 - 离线自测 **169 项**（模拟一个「带退格语义的假编辑器」，逐字符比对最终文本）；
-- 带 Windows 项共 **173 项**（低级键盘钩子、托盘图标、窗口样式、真实 `SendInput` 注入链路等）。
+- 带 Windows 项共 **173 项**（低级键盘钩子、托盘图标、窗口样式、真实 `SendInput` 注入链路等）；
+- WebUI 后端离线检查 **32 项**（`python tools/webui_offline_check.py`）；
+- WebView2 冒烟：`python tools/run_webui.py --smoke`（HTML 渲染 / JS 执行 / 桥接往返）。
 
 <a id="changelog"></a>
 
 ## 🆕 更新日志
+
+### v1.2.0（2026-12-20）
+- 界面重构：设置界面从 tkinter/ttk 整体换成 **HTML + 原生窗口内嵌 Edge WebView2（pywebview）**；①~⑤ 分区与全部功能保留；
+- 新增：浅色 / 深色主题；图片 / GIF / 视频自定义背景（先预览再应用、毛玻璃 / 遮暗可调、铺满 / 适应窗口 / 长图滚动）；干跑预览、从文件导入楼层；
+- 性能 / 稳定：JS 每 0.3 秒轮询拉取状态与事件，不再用 evaluate_js 推送；修复隐藏启动后「开始打字」假死、单实例唤出、气泡通知；打包目录 344.8 MB → 44.9 MB；
+- 修复：保存并应用回滚旧值；Esc 2 秒解锁失效；保存并应用 / 保存演示丢未落盘楼层；启动强制解锁；载入演示确认；恢复默认的界面刷新；文件对话框改 FileDialog 枚举；
+- 自测：离线 169 / 含 Windows 173 / 旧 Tk e2e 101；WebUI 后端离线检查 32 项 + WebView2 smoke 通过。
 
 ### v1.1.3（2026-12-19）
 - 性能：热键/托盘消息轮询 150→40ms；状态刷新按窗口可见/打字中自适应 150/300/800ms，状态没变不重复写 Tk 变量；
@@ -142,6 +157,8 @@
 
 ## 📸 界面截图
 
+> 以下为旧版 Tkinter 界面截图；v1.2.0 起是 HTML / WebView2 界面（布局不同），请以实际程序为准。
+
 <table>
   <tr>
     <td align="center"><img src="docs/screenshots/01-main.png" alt="主界面：楼层编辑" width="420"><br><sub>① 打什么：楼层编辑、保存/载入本地演示</sub></td>
@@ -162,11 +179,11 @@
 
 **不想折腾 Python？** 直接下载打包好的 Windows 版本：
 
-👉 **[Releases · AutoTyper v1.1.3](https://github.com/LY91VIP/AutoTyper/releases)**
+👉 **[Releases · AutoTyper v1.2.0](https://github.com/LY91VIP/AutoTyper/releases)**
 
 | 文件 | 说明 |
 | --- | --- |
-| `AutoTyper_v1.1.3_win64.zip` | Windows 10 / 11 64 位，解压即用，无需安装 Python |
+| `AutoTyper_v1.2.0_win64.zip` | Windows 10 / 11 64 位，解压即用，无需安装 Python（需要系统自带的 WebView2 运行时） |
 
 解压后目录大致是这样：
 
@@ -182,7 +199,7 @@ AutoTyper/
 └─ 使用说明.txt
 ```
 
-> SHA256（v1.1.3）：`E5AECE7EFADCDC2F17ECB6775189B173C66969F7E5C83D99139EDFF785DCD9CD`
+> SHA256（v1.2.0）：`D959A53ECBFD4F19B8E3021018535687275E9874FF3F9A11B65BF9E0E584E99C`
 
 <a id="quickstart"></a>
 
@@ -212,8 +229,9 @@ AutoTyper/
 
 ### 环境要求
 
-- Windows 10 / 11（64 位）
-- Python 3.10+（内置 tkinter 即可，无第三方运行时依赖）
+- Windows 10 / 11（64 位，系统自带的 WebView2 运行时）
+- Python 3.10+
+- `pip install -r requirements.txt`（pywebview 6.2.1、pythonnet 3.2.1、clr_loader 0.3.1）
 
 ### 直接运行
 
@@ -226,16 +244,23 @@ python AutoTyper.pyw
 
 :: 跑自测
 python AutoTyper.pyw --selftest
+
+:: WebUI 后端离线检查（不开窗口、不装 WebView 也能跑）
+python tools/webui_offline_check.py
+
+:: WebView2 渲染冒烟（开窗→校验→自动关闭）
+python tools/run_webui.py --smoke
 ```
 
 ### 打包成免安装 exe
 
 ```bat
 pip install pyinstaller
+pip install -r requirements.txt
 python tools/打包成exe.py
 ```
 
-产物在 `打包输出/打字助手_打包版/`，可以直接整个文件夹拷贝分发。
+产物在 `打包输出/打字助手_HTML版/`，可以直接整个文件夹拷贝分发。
 
 > 打包脚本会自动排除 `__pycache__`、`*.pyc` 等开发残留，避免把本机路径写进产物。
 
@@ -243,10 +268,12 @@ python tools/打包成exe.py
 
 ```text
 AutoTyper/
-├─ AutoTyper.pyw            # 程序入口
+├─ AutoTyper.pyw            # 程序入口（HTML 界面版）
 ├─ autotyper/               # 核心源码
-│  ├─ app.py                #   主程序：托盘、热键、引擎、界面接线
-│  ├─ gui.py                #   设置界面（tkinter/ttk）
+│  ├─ webview_gui.py        #   HTML 界面版主程序（pywebview + WebView2）
+│  ├─ webui/index.html      #   HTML 设置界面（HTML/CSS/JS）
+│  ├─ app.py                #   旧 Tk 版主程序（仍用于 --selftest）
+│  ├─ gui.py                #   旧 Tk 设置界面（自测 / pretty_key 复用）
 │  ├─ engine.py             #   打字引擎：楼层、分段、缩进、进度
 │  ├─ humanizer.py          #   拟人化：节奏、错字、自我修正
 │  ├─ habits.py             #   打字习惯校准：按键间隔统计与参数映射
@@ -260,8 +287,12 @@ AutoTyper/
 ├─ scripts/                 # 示例脚本
 ├─ assets/icon.ico          # 图标
 ├─ tools/打包成exe.py        # PyInstaller 打包脚本
+├─ tools/run_webui.py        # 开发运行 / WebView2 冒烟入口
+├─ tools/webui_offline_check.py  # WebUI 后端离线检查
+├─ requirements.txt         # 运行/打包依赖（pywebview、pythonnet）
+├─ 更新日志.md               # 更新日志
 ├─ 使用说明.txt              # 给最终用户的使用说明
-└─ docs/screenshots/        # README 截图
+└─ docs/screenshots/        # README 截图（旧 Tk 界面）
 ```
 
 <a id="faq"></a>
@@ -291,7 +322,7 @@ Windows 11 的托盘默认折叠，点任务栏右下角的 `^` 展开；也可�
 整个文件夹复制过去即可，配置和进度一起带走（绿色便携）。
 
 **Q：会不会联网 / 上传内容？**
-不会。程序不包含任何网络请求代码，所有内容只在本机处理。
+不会。程序不向外部发送请求；自定义背景时只在本机 `127.0.0.1` 起一个临时素材服务，只服务你选中的那个背景文件，所有内容只在本机处理。
 
 <a id="how-it-works"></a>
 
@@ -306,8 +337,9 @@ Windows 11 的托盘默认折叠，点任务栏右下角的 `^` 展开；也可�
 | 打字习惯校准 | 采集真实按键时间间隔（不存内容），统计中位数/分位/抖动/退格率，映射到 `timing`/`human` 配置 |
 | 安全守卫 | 打字前检测前台窗口变化、释放修饰键、限制单次最大字数、`F12` panic 停止 |
 | 系统托盘 | 纯 `ctypes` 调用 `Shell_NotifyIconW` + 隐藏消息窗口，无第三方库 |
-| 界面 | `tkinter` + `ttk`，自定义主题；所有设置改动自动保存 |
-| 打包 | PyInstaller `onedir`，输出绿色免安装目录 |
+| 界面 | `autotyper/webview_gui.py` + `webui/index.html`：pywebview 原生窗口内嵌 Edge WebView2；状态由 JS 每 300ms 轮询拉取 |
+| 背景素材 | 仅监听 `127.0.0.1` 的临时 HTTP 服务，只服务当前背景文件（支持视频 Range） |
+| 打包 | PyInstaller `onedir`，输出绿色免安装目录（排除 Qt 后端，约 45 MB） |
 
 <a id="disclaimer"></a>
 
@@ -328,6 +360,6 @@ Windows 11 的托盘默认折叠，点任务栏右下角的 `^` 展开；也可�
 
 ## 🇬🇧 English
 
-**AutoTyper** is a tiny Windows desktop utility that types your text like a human being: layered steps, global hotkeys (start / stop / panic / optional reset), human-like rhythm with jitter, typos and self-corrections, a **typing-habit calibration** that measures your own keystroke rhythm, **local demo save / load**, system tray, and a portable PyInstaller build. Pure Python standard library + Win32 via `ctypes`, no third-party runtime dependencies. MIT licensed.
+**AutoTyper** is a tiny Windows desktop utility that types your text like a human being: layered steps, global hotkeys (start / stop / panic / optional reset), human-like rhythm with jitter, typos and self-corrections, a **typing-habit calibration** that measures your own keystroke rhythm, **local demo save / load**, system tray, and a portable PyInstaller build. Since v1.2.0 the settings UI is HTML rendered in a native Edge WebView2 window via pywebview; core logic is pure Python standard library + Win32 via `ctypes`. MIT licensed.
 
 > For learning / legitimate automation demos only. Do not use it for exams, contests, or anything that violates rules or laws.
